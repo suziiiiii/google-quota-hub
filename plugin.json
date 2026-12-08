@@ -1,0 +1,12 @@
+{
+  "name": "google-quota-hub",
+  "displayName": "Google 额度中心",
+  "description": "统一查看与管理 Google AI Pro 会员额度、每月 $10 Cloud 赠金、Gemini 双窗口算力、AI Studio API、Colab 算力单元、Flow 积分与 Google One 家庭共享池。",
+  "version": "1.0.0",
+  "logo": "assets/logo.svg",
+  "suggestedPrompts": [
+    "打开 Google 额度中心，查看我当前的 Google AI Pro 各项余额与预警",
+    "帮我汇总本月 Google 赠金、Colab 算力单元和 Flow AI 积分还剩多少",
+    "同步我的 Google Cloud Gemini API 调用量并检查是否有即将耗尽的配额"
+  ]
+}

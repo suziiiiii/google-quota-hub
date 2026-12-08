@@ -1,0 +1,68 @@
+{
+  "manifest_version": 3,
+  "name": "Google 额度中心 · Antigravity 自动同步桥",
+  "version": "1.5.0",
+  "description": "当 Chrome（已登录 Google 账号）与 Antigravity 同时打开时，自动采集 Google One、Colab、Flow、Developer Program $10 赠金、GCP 结算等真实额度并同步到本地 Antigravity 插件。",
+  "icons": {
+    "48": "icons/icon48.png",
+    "128": "icons/icon128.png"
+  },
+  "permissions": [
+    "storage",
+    "tabs",
+    "alarms",
+    "scripting"
+  ],
+  "host_permissions": [
+    "http://127.0.0.1:47921/*",
+    "https://one.google.com/*",
+    "https://colab.research.google.com/*",
+    "https://developers.google.com/*",
+    "https://me.developers.google.com/*",
+    "https://console.cloud.google.com/*",
+    "https://labs.google/*",
+    "https://*.labs.google/*",
+    "https://flow.google.com/*",
+    "https://www.flowmusic.app/*",
+    "https://aistudio.google.com/*",
+    "https://gemini.google.com/*",
+    "https://notebooklm.google.com/*",
+    "https://notebook.google.com/*",
+    "https://jules.google/*",
+    "https://jules.google.com/*"
+  ],
+  "background": {
+    "service_worker": "background.js",
+    "type": "module"
+  },
+  "action": {
+    "default_title": "Google 额度中心自动同步",
+    "default_popup": "popup.html",
+    "default_icon": {
+      "48": "icons/icon48.png",
+      "128": "icons/icon128.png"
+    }
+  },
+  "content_scripts": [
+    {
+      "matches": [
+        "https://one.google.com/*",
+        "https://colab.research.google.com/*",
+        "https://developers.google.com/*",
+        "https://me.developers.google.com/*",
+        "https://console.cloud.google.com/*",
+        "https://labs.google/*",
+        "https://aistudio.google.com/*",
+        "https://gemini.google.com/*",
+        "https://notebooklm.google.com/*",
+        "https://notebook.google.com/*",
+        "https://flow.google.com/*",
+    "https://www.flowmusic.app/*",
+        "https://jules.google/*",
+        "https://jules.google.com/*"
+      ],
+      "js": ["content.js"],
+      "run_at": "document_idle"
+    }
+  ]
+}

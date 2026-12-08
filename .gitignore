@@ -1,0 +1,14 @@
+node_modules/
+dist/
+tmp-data/
+*.log
+npm-debug.log*
+.DS_Store
+Thumbs.db
+.env
+.env.*
+bridge-token.txt
+state.json
+*-credentials*.json
+*.pem
+*.key
