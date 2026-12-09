@@ -55,6 +55,10 @@ function formatSummaryMarkdown(
     items = items.filter((i) => i.alertLevel !== "normal");
   }
 
+  const browserSyncedCount =
+    dashboard.bridge?.syncedItemsCount ??
+    dashboard.items.filter((i) => i.source === "browser_sync" && i.synced).length;
+
   const lines: string[] = [
     `【Google 额度中心总览 · ${summary.planLabel}】`,
     `- 剩余赠金总额：$${summary.remainingCreditsUsd.toFixed(2)} / $${summary.totalCreditsUsd.toFixed(2)} USD`,
@@ -62,7 +66,7 @@ function formatSummaryMarkdown(
       summary.monthlyDevCreditClaimed ? "本月已领取" : "本月待领取提醒"
     }（剩余 $${summary.monthlyDevCreditRemainingUsd.toFixed(2)}，${summary.monthlyDevCreditCountdown}）`,
     `- Colab 算力剩余：${summary.colabRemainingCu} CU | AI 创意积分池剩余：${summary.aiCreditsRemaining} Credits`,
-    `- 预警统计：高危 ${summary.criticalCount} 项 / 警告 ${summary.warningCount} 项（共追踪 ${summary.totalItems} 项，API 自动同步 ${summary.apiSyncedCount} 项）`,
+    `- 预警统计：高危 ${summary.criticalCount} 项 / 警告 ${summary.warningCount} 项（共追踪 ${summary.totalItems} 项，Chrome 自动同步 ${browserSyncedCount} 项 / API 同步 ${summary.apiSyncedCount} 项）`,
     "",
   ];
 

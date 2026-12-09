@@ -204,15 +204,47 @@ export class QuotaStore {
   }
 
   private rolloverMonthFlags(state: PersistedState): boolean {
-    const currentMonth = getMonthKey();
+    const now = new Date();
+    const nowMs = now.getTime();
+    const currentMonth = getMonthKey(now);
+    const rollingCycles = new Set<ResetCycle>(["5h", "daily", "weekly", "monthly"]);
     let changed = false;
     for (const item of state.items) {
       if (item.claimableMonthly && item.claimedMonthKey !== currentMonth) {
         item.claimedMonthKey = currentMonth;
         item.claimedThisMonth = false;
         item.used = 0;
-        item.nextResetAt = computeDefaultNextReset("monthly");
+        item.nextResetAt = computeDefaultNextReset("monthly", now);
         changed = true;
+      }
+
+      if (rollingCycles.has(item.cycle) && item.nextResetAt) {
+        const targetMs = Date.parse(item.nextResetAt);
+        if (!Number.isNaN(targetMs) && targetMs <= nowMs) {
+          item.nextResetAt = computeDefaultNextReset(item.cycle, now);
+          if (item.source === "manual") {
+            item.used = 0;
+          }
+          changed = true;
+        }
+      }
+
+      if (
+        item.secondaryWindow &&
+        rollingCycles.has(item.secondaryWindow.cycle) &&
+        item.secondaryWindow.nextResetAt
+      ) {
+        const secMs = Date.parse(item.secondaryWindow.nextResetAt);
+        if (!Number.isNaN(secMs) && secMs <= nowMs) {
+          item.secondaryWindow.nextResetAt = computeDefaultNextReset(
+            item.secondaryWindow.cycle,
+            now
+          );
+          if (item.source === "manual") {
+            item.secondaryWindow.used = 0;
+          }
+          changed = true;
+        }
       }
     }
     return changed;
@@ -628,9 +660,12 @@ export class QuotaStore {
     });
 
     const triggerLabel = payload.trigger ? `（${payload.trigger}）` : "";
+    const totalBrowserSynced = nextItems.filter(
+      (i) => i.source === "browser_sync" && i.synced
+    ).length;
     const message =
       updatedIds.length > 0
-        ? `Chrome 扩展已同步 ${updatedIds.length} 项真实数据${triggerLabel}`
+        ? `Chrome 扩展本次更新 ${updatedIds.length} 项（共已同步 ${totalBrowserSynced} 项真实数据）${triggerLabel}`
         : `收到 Chrome 同步请求，但未匹配到可更新的额度项${triggerLabel}`;
 
     this.persist({
