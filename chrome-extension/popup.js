@@ -11,12 +11,13 @@ const lastTime = document.getElementById("lastTime");
 const copyDiagBtn = document.getElementById("copyDiagBtn");
 const syncProgressLine = document.getElementById("syncProgressLine");
 const rateLimitHint = document.getElementById("rateLimitHint");
+const resetGuardBtn = document.getElementById("resetGuardBtn");
 const logList = document.getElementById("logList");
 
 let currentSites = [];
 let currentEnabledSites = {};
 let currentLogs = [];
-let currentVersion = "1.5.0";
+let currentVersion = "1.5.1";
 let currentLastSyncAt = 0;
 let pollTimer = null;
 let isInitialized = false;
@@ -106,7 +107,7 @@ function startPolling() {
 function loadState() {
   chrome.runtime.sendMessage({ type: "POPUP_GET_STATE" }, (res) => {
     if (chrome.runtime.lastError || !res) return;
-    currentVersion = res.version || "1.5.0";
+    currentVersion = res.version || "1.5.1";
     if (extVersion) {
       extVersion.textContent = `v${currentVersion}`;
     }
@@ -163,6 +164,9 @@ function loadState() {
 
     const guardBlocked =
       rl && (rl.circuitBreakerLeftMin > 0 || rl.dailyCount >= rl.maxDaily || rl.manualCooldownLeftSec > 0);
+    if (resetGuardBtn) {
+      resetGuardBtn.style.display = guardBlocked && !res.isSyncRunning ? "inline-block" : "none";
+    }
     syncNowBtn.disabled = Boolean(res.isSyncRunning) || Boolean(guardBlocked);
     syncNowBtn.textContent = res.isSyncRunning
       ? "同步中..."
@@ -218,6 +222,17 @@ tokenInput.addEventListener("keydown", (e) => {
 
 autoSyncCheck.addEventListener("change", saveConfig);
 cooldownSelect.addEventListener("change", saveConfig);
+
+if (resetGuardBtn) {
+  resetGuardBtn.addEventListener("click", () => {
+    resetGuardBtn.disabled = true;
+    chrome.runtime.sendMessage({ type: "POPUP_RESET_GUARD" }, () => {
+      resetGuardBtn.disabled = false;
+      if (chrome.runtime.lastError) return;
+      loadState();
+    });
+  });
+}
 
 syncNowBtn.addEventListener("click", () => {
   syncNowBtn.disabled = true;

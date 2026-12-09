@@ -262,6 +262,11 @@ function sleep(ms) {
   return new Promise((resolve) => setTimeout(resolve, ms));
 }
 
+function extractBillingAccountIdFromUrl(url) {
+  const m = String(url || "").match(/\/billing\/([0-9A-F]{6}-[0-9A-F]{6}-[0-9A-F]{6})\b/i);
+  return m ? m[1].toUpperCase() : "";
+}
+
 async function collectSiteInBackground(site, cfg) {
   let tab;
   let observedUrl =
@@ -282,10 +287,10 @@ async function collectSiteInBackground(site, cfg) {
 
     await waitForTabLoad(tab.id, 12000);
 
-    const maxAttempts = site.key === "flow" ? 4 : 3;
+    const maxAttempts = site.key === "gcp_billing" ? 5 : site.key === "flow" ? 4 : 3;
     let lastResponse = null;
     for (let attempt = 0; attempt < maxAttempts; attempt++) {
-      await sleep(site.key === "flow" ? 2500 : 2000);
+      await sleep(site.key === "flow" || site.key === "gcp_billing" ? 2500 : 2000);
       try {
         const currentTab = await chrome.tabs.get(tab.id);
         if (currentTab?.url) {
@@ -326,6 +331,17 @@ async function collectSiteInBackground(site, cfg) {
 
       if (!lastResponse) continue;
       if (lastResponse.skipped) break;
+
+      // GCP /billing 首页一旦抓到结算账号 ID，立刻结束首页轮询并直达 /credits/all
+      if (site.key === "gcp_billing" && !observedUrl.includes("/credits")) {
+        const urlAccountId = extractBillingAccountIdFromUrl(observedUrl);
+        const foundAccountId = lastResponse.discoveredBillingAccountId || urlAccountId;
+        if (foundAccountId) {
+          lastResponse.discoveredBillingAccountId = foundAccountId;
+          break;
+        }
+      }
+
       if (lastResponse.loading && attempt < maxAttempts - 1) continue;
 
       const items = Array.isArray(lastResponse.items) ? lastResponse.items : [];
@@ -355,8 +371,8 @@ async function collectSiteInBackground(site, cfg) {
       if (!observedUrl.includes("/credits")) {
         observedUrl = targetSubUrl;
         await chrome.tabs.update(tab.id, { url: targetSubUrl });
-        await waitForTabLoad(tab.id, 12000);
-        for (let attempt = 0; attempt < 2; attempt++) {
+        await waitForTabLoad(tab.id, 15000);
+        for (let attempt = 0; attempt < 5; attempt++) {
           await sleep(2500);
           let detailResp = null;
           try {
@@ -376,7 +392,11 @@ async function collectSiteInBackground(site, cfg) {
               }
             }
           }
-          if (detailResp && !detailResp.skipped) {
+          if (detailResp) {
+            if (detailResp.skipped) {
+              lastResponse = detailResp;
+              break;
+            }
             if (Array.isArray(detailResp.items) && detailResp.items.length > 0) {
               lastResponse = detailResp;
               break;
@@ -671,6 +691,22 @@ chrome.runtime.onMessage.addListener((msg, _sender, sendResponse) => {
         await flushPendingUpdates(cfg);
       }
       sendResponse({ ok: true, health, rateLimitInfo: getRateLimitInfo(cfg) });
+    })();
+    return true;
+  }
+
+  if (msg.type === "POPUP_RESET_GUARD") {
+    (async () => {
+      await chrome.storage.local.set({
+        circuitBreakerUntil: 0,
+        circuitBreakerReason: "",
+        lastFullSyncAt: 0,
+        dailySyncDate: getTodayDateKey(),
+        dailySyncCount: 0,
+        syncProgress: "已手动解除防风控保护，现在可以重新同步",
+      });
+      const cfg = await getConfig();
+      sendResponse({ ok: true, rateLimitInfo: getRateLimitInfo(cfg) });
     })();
     return true;
   }

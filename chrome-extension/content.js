@@ -15,6 +15,30 @@
     return Number.isFinite(num) ? Math.round(num * 100) / 100 : null;
   }
 
+  const CURRENCY_SYM = "(?:US\\$|CA\\$|AU\\$|HK\\$|NT\\$|S\\$|JP¥|CN¥|RMB|USD|EUR|GBP|JPY|¥|￥|\\$|€|£|₩)";
+  const NUM_PART = "(\\d+(?:,\\d{3})*(?:\\.\\d+)?)";
+
+  function isUsdCurrency(symbol) {
+    const s = String(symbol || "").trim().toUpperCase();
+    return !s || s === "$" || s === "US$" || s === "USD" || s === "美元";
+  }
+
+  function formatMoney(symbol, amount) {
+    const sym = String(symbol || "$").trim();
+    const isZeroDecimal = /^(?:JP¥|¥|￥|JPY|₩)$/i.test(sym) && Number.isInteger(amount);
+    const formatted = amount.toLocaleString("en-US", {
+      minimumFractionDigits: isZeroDecimal ? 0 : 2,
+      maximumFractionDigits: 2,
+    });
+    return `${sym}${formatted}`;
+  }
+
+  function scaleToUsdLimit(rem, total, targetLimitUsd) {
+    if (rem === null || total === null || total <= 0) return null;
+    const ratio = Math.max(0, Math.min(1, rem / total));
+    return Math.round(ratio * targetLimitUsd * 100) / 100;
+  }
+
   function getDeepText(root) {
     const parts = [];
     const seen = new Set();
@@ -31,7 +55,14 @@
 
       if (node.nodeType === Node.ELEMENT_NODE) {
         const tag = node.tagName;
-        if (tag === "SCRIPT" || tag === "STYLE" || tag === "NOSCRIPT") return;
+        if (tag === "SCRIPT" || tag === "STYLE" || tag === "NOSCRIPT" || tag === "TEMPLATE") return;
+        if (node.hidden || (node.hasAttribute && node.hasAttribute("hidden"))) return;
+        try {
+          const style = window.getComputedStyle(node);
+          if (style && (style.display === "none" || style.visibility === "hidden")) return;
+        } catch {
+          // ignore detached / non-stylable nodes
+        }
         if (node.shadowRoot) {
           walk(node.shadowRoot);
         }
@@ -86,28 +117,30 @@
     return bodyText;
   }
 
-  function detectGate(text) {
+  function detectGate(visibleText, fullText) {
     const host = location.hostname;
     const href = location.href;
-    const head = text.slice(0, 2000);
+    const visibleHead = String(visibleText || "").slice(0, 2000);
+    const checkHead = visibleHead || String(fullText || "").slice(0, 2000);
     if (host === "accounts.google.com" || href.includes("accounts.google.com/v3/signin")) {
       return "not_logged_in";
     }
     if (
-      /未能从\s*www\.gstatic\.com\s*加载|failed to load JavaScript|暂时屏蔽了您的账号或网络|temporarily blocked|too many requests|\b429\b/i.test(
-        head
+      visibleHead &&
+      /未能从\s*www\.gstatic\.com\s*加载|failed to load JavaScript|暂时屏蔽了您的账号或网络|temporarily blocked|too many requests|(?:http|status|error)\s*429|429\s+too\s+many\s+requests/i.test(
+        visibleHead
       )
     ) {
       return "network_or_rate_limit";
     }
     if (
       /verify you are human|unusual traffic|recaptcha|i'm not a robot|人机验证/i.test(
-        head
+        checkHead
       )
     ) {
       return "verification_or_login";
     }
-    if (/请登录/i.test(head) && /sign in|登录/i.test(text.slice(0, 800))) {
+    if (/请登录/i.test(checkHead) && /sign in|登录/i.test(checkHead.slice(0, 800))) {
       return "verification_or_login";
     }
     return null;
@@ -293,94 +326,218 @@
 
   function extractDeveloperProgram(text) {
     const items = [];
-    // 必须命中实质权益/赠金文案，避免仅在导航栏出现 "开发者计划" 误判
-    if (!/\$10|10\s*美元|cloud\s*credit|云端赠金|赠金|benefits|福利/i.test(text)) {
+    // 必须命中实质赠金卡片文案，避免仅在导航栏出现 "benefits / 福利" 过早误判
+    if (
+      !/\$10|10\s*美元|每月\s*(?:US\$|CA\$|AU\$|HK\$|NT\$|S\$|JP¥|CN¥|¥|￥|\$|€|£|₩)\s*\d|cloud\s*credit|云端赠金|剩余赠金|remaining\s*credits?|始终使用此结算账号|Always use this billing account|到期时间|赠金/i.test(
+        text
+      )
+    ) {
       return items;
     }
 
     const remMatch =
-      text.match(/剩余赠金\s*[:：]\s*(?:US\$|\$)\s*(\d+(?:\.\d{1,2})?)/i) ||
-      text.match(/Remaining\s*credits?\s*[:：]?\s*(?:US\$|\$)\s*(\d+(?:\.\d{1,2})?)/i) ||
-      text.match(/(?:\$|US\$)\s*(\d+(?:\.\d{1,2})?)\s*(?:remaining|left|available|剩余)/i) ||
-      text.match(/(?:剩余|可用)\s*(?:\$|US\$)?\s*(\d+(?:\.\d{1,2})?)\s*(?:美元|USD)?/i);
-    const remaining = remMatch ? toNum(remMatch[1]) : undefined;
+      text.match(new RegExp(`剩余赠金\\s*[:：]\\s*(${CURRENCY_SYM})\\s*${NUM_PART}`, "i")) ||
+      text.match(new RegExp(`Remaining\\s*credits?\\s*[:：]?\\s*(${CURRENCY_SYM})\\s*${NUM_PART}`, "i")) ||
+      text.match(new RegExp(`(${CURRENCY_SYM})\\s*${NUM_PART}\\s*(?:remaining|left|available|剩余)`, "i")) ||
+      text.match(new RegExp(`(?:剩余|可用)\\s*(${CURRENCY_SYM})?\\s*${NUM_PART}\\s*(美元|USD)`, "i"));
+
+    const remSym = remMatch ? remMatch[1] || remMatch[3] || "$" : "$";
+    const remVal = remMatch ? toNum(remMatch[2]) : null;
+
+    const monthlyGrantMatch =
+      text.match(new RegExp(`每月\\s*(${CURRENCY_SYM})\\s*${NUM_PART}`, "i")) ||
+      text.match(new RegExp(`(${CURRENCY_SYM})\\s*${NUM_PART}\\s*(?:monthly|per\\s*month|/\\s*month|每月)`, "i"));
+    const grantSym = monthlyGrantMatch ? monthlyGrantMatch[1] : remSym;
+    const grantVal = monthlyGrantMatch ? toNum(monthlyGrantMatch[2]) : null;
+
     const expiryMatch = text.match(/到期时间\s*[:：]\s*([^\s，。]+)/);
     const expirySuffix = expiryMatch ? `（到期：${expiryMatch[1]}）` : "";
 
     const hasAccountBound = /始终使用此结算账号|Always use this billing account/i.test(text);
     const claimed =
-      (remaining !== null && remaining !== undefined) ||
+      remVal !== null ||
       hasAccountBound ||
       /claimed|active|redeemed|已领取|已兑换|已激活/i.test(text);
+
+    if (remVal !== null && isUsdCurrency(remSym)) {
+      items.push({
+        id: "dev-program-credit",
+        limit: 10,
+        claimedThisMonth: claimed,
+        remaining: remVal,
+        statusNote: `每月 $10 赠金已生效 · 剩余 $${remVal}${expirySuffix}`,
+      });
+      return items;
+    }
+
+    if (remVal !== null && grantVal !== null && grantVal > 0) {
+      const scaledUsd = scaleToUsdLimit(remVal, grantVal, 10);
+      const localRemText = formatMoney(remSym, remVal);
+      const localGrantText = formatMoney(grantSym, grantVal);
+      items.push({
+        id: "dev-program-credit",
+        limit: 10,
+        claimedThisMonth: claimed,
+        ...(scaledUsd !== null ? { remaining: scaledUsd } : {}),
+        metaMetrics: [{ label: "原币种余额", value: `${localRemText} / ${localGrantText}` }],
+        statusNote: `每月赠金已生效 · 剩余 ${localRemText} / ${localGrantText}（按比例折算 $${scaledUsd ?? 0}/$10）${expirySuffix}`,
+      });
+      return items;
+    }
+
+    if (remVal !== null) {
+      const localRemText = formatMoney(remSym, remVal);
+      items.push({
+        id: "dev-program-credit",
+        limit: 10,
+        claimedThisMonth: claimed,
+        metaMetrics: [{ label: "原币种余额", value: localRemText }],
+        statusNote: `每月赠金已生效 · 剩余 ${localRemText}${expirySuffix}`,
+      });
+      return items;
+    }
 
     items.push({
       id: "dev-program-credit",
       limit: 10,
       claimedThisMonth: claimed,
-      ...(remaining !== null && remaining !== undefined ? { remaining } : {}),
-      statusNote:
-        remaining !== null && remaining !== undefined
-          ? `每月 $10 赠金已生效 · 剩余 $${remaining}${expirySuffix}`
-          : claimed
-            ? `已从 Developer Program 确认本月 $10 赠金已领取${expirySuffix}`
-            : "已检查 Developer Program 权益页（未检测到已领取标记）",
+      statusNote: claimed
+        ? `已从 Developer Program 确认本月 $10 赠金已领取${expirySuffix}`
+        : "已检查 Developer Program 权益页（未检测到已领取标记）",
     });
     return items;
   }
 
   function extractGcpBilling(text) {
     const items = [];
-    const accountMatch = text.match(/\b([0-9A-F]{6}-[0-9A-F]{6}-[0-9A-F]{6})\b/);
-    const discoveredBillingAccountId = accountMatch ? accountMatch[1] : undefined;
+    const accountMatch =
+      text.match(/\b([0-9A-F]{6}-[0-9A-F]{6}-[0-9A-F]{6})\b/) ||
+      location.pathname.match(/\/billing\/([0-9A-F]{6}-[0-9A-F]{6}-[0-9A-F]{6})\b/i);
+    const discoveredBillingAccountId = accountMatch ? accountMatch[1].toUpperCase() : undefined;
 
-    // 1) /billing/<id>/credits 页面：精准匹配 GCP Free Credit（避免与 Developer Program $10 赠金重复计算）
+    let hasGcpCredit = false;
+
+    // 1) /billing/<id>/credits 页面：精准匹配 GCP Free Credit（支持 USD 与日元等本地币种）
     const freeCreditRow = text.match(
-      /GCP\s*Free\s*Credit[\s\S]{0,40}?(?:可用|Available)\s+\d+%\s+(?:US\$|\$)\s*(\d+(?:,\d{3})*(?:\.\d+)?)\s+(?:US\$|\$)\s*(\d+(?:,\d{3})*(?:\.\d+)?)/i
+      new RegExp(
+        `GCP\\s*Free\\s*Credit[\\s\\S]{0,60}?(?:可用|Available)\\s+(?:\\d+(?:\\.\\d+)?%\\s+)?(${CURRENCY_SYM})\\s*${NUM_PART}\\s+(${CURRENCY_SYM})\\s*${NUM_PART}`,
+        "i"
+      )
     );
     if (freeCreditRow) {
-      const rem = toNum(freeCreditRow[1]);
-      const lim = toNum(freeCreditRow[2]);
+      const sym1 = freeCreditRow[1];
+      const rem = toNum(freeCreditRow[2]);
+      const sym2 = freeCreditRow[3];
+      const lim = toNum(freeCreditRow[4]);
       if (rem !== null && lim !== null && lim > 0) {
-        items.push({
-          id: "gcp-credits-billing",
-          remaining: rem,
-          limit: lim,
-          statusNote: `已从 GCP 赠金页同步：GCP Free Credit 剩余 $${rem.toFixed(2)} / $${lim.toFixed(2)}`,
-        });
-        return { items, discoveredBillingAccountId };
+        hasGcpCredit = true;
+        if (isUsdCurrency(sym1) && isUsdCurrency(sym2)) {
+          items.push({
+            id: "gcp-credits-billing",
+            remaining: rem,
+            limit: lim,
+            statusNote: `已从 GCP 赠金页同步：GCP Free Credit 剩余 $${rem.toFixed(2)} / $${lim.toFixed(2)}`,
+          });
+        } else {
+          const scaledUsd = scaleToUsdLimit(rem, lim, 300);
+          const localRemText = formatMoney(sym1, rem);
+          const localLimText = formatMoney(sym2, lim);
+          items.push({
+            id: "gcp-credits-billing",
+            ...(scaledUsd !== null ? { remaining: scaledUsd } : {}),
+            limit: 300,
+            metaMetrics: [{ label: "原币种赠金", value: `${localRemText} / ${localLimText}` }],
+            statusNote: `已从 GCP 赠金页同步：GCP Free Credit 剩余 ${localRemText} / ${localLimText}（折算 $${scaledUsd ?? 0}/$300）`,
+          });
+        }
       }
     }
 
-    const remMatch =
-      text.match(
-        /(?:remaining\s*credit|credits?\s*remaining|promotional\s*credits?|剩余赠金|可用赠金|促销赠金)[\s\S]{0,25}?(?:US\$|\$)\s*(\d+(?:,\d{3})*(?:\.\d+)?)/i
-      ) ||
-      text.match(/(?:US\$|\$)\s*(\d+(?:\.\d{3})*(?:\.\d+)?)\s*(?:remaining|left|剩余)/i) ||
-      text.match(/(?:赠金|剩余)[\s\S]{0,20}?(\d+(?:,\d{3})*(?:\.\d+)?)\s*(?:美元|USD)/i);
-
-    if (remMatch) {
-      const rem = toNum(remMatch[1]);
-      if (rem !== null) {
-        items.push({
-          id: "gcp-credits-billing",
-          remaining: rem,
-          statusNote: "已从 GCP Billing 页面同步可见赠金余额",
-        });
-      }
-    } else {
-      // 在结算账号列表页可先读取过去 30 天支出
-      const spendMatch = text.match(/过去\s*30\s*天的支出[\s\S]{0,60}?(?:US\$|\$)\s*(\d+(?:,\d{3})*(?:\.\d+)?)/i) ||
-        text.match(/(?:有效|Active)[\s\S]{0,30}?(?:US\$|\$)\s*(\d+(?:,\d{3})*(?:\.\d+)?)/i);
-      if (spendMatch) {
-        const spend = toNum(spendMatch[1]);
-        if (spend !== null) {
+    // 2) 同页同步 Google Developer Program premium benefit - CREDIT_TYPE_MONTHLY
+    const devBenefitRow = text.match(
+      new RegExp(
+        `Google\\s*Developer\\s*Program\\s*premium\\s*benefit(?:\\s*-\\s*CREDIT_TYPE_MONTHLY)?[\\s\\S]{0,80}?(?:可用|Available)\\s+(?:\\d+(?:\\.\\d+)?%\\s+)?(${CURRENCY_SYM})\\s*${NUM_PART}\\s+(${CURRENCY_SYM})\\s*${NUM_PART}`,
+        "i"
+      )
+    );
+    if (devBenefitRow) {
+      const sym1 = devBenefitRow[1];
+      const rem = toNum(devBenefitRow[2]);
+      const sym2 = devBenefitRow[3];
+      const lim = toNum(devBenefitRow[4]);
+      if (rem !== null && lim !== null && lim > 0) {
+        if (isUsdCurrency(sym1) && isUsdCurrency(sym2)) {
           items.push({
-            id: "gcp-credits-billing",
-            used: spend,
-            statusNote: discoveredBillingAccountId
-              ? `已关联结算账号 ${discoveredBillingAccountId}（过去 30 天支出 $${spend}）`
-              : `已从 GCP Billing 同步过去 30 天支出 $${spend}`,
+            id: "dev-program-credit",
+            remaining: rem,
+            limit: lim,
+            claimedThisMonth: true,
+            statusNote: `已从 GCP 赠金页同步月度赠金：剩余 $${rem.toFixed(2)} / $${lim.toFixed(2)}`,
           });
+        } else {
+          const scaledUsd = scaleToUsdLimit(rem, lim, 10);
+          const localRemText = formatMoney(sym1, rem);
+          const localLimText = formatMoney(sym2, lim);
+          items.push({
+            id: "dev-program-credit",
+            ...(scaledUsd !== null ? { remaining: scaledUsd } : {}),
+            limit: 10,
+            claimedThisMonth: true,
+            metaMetrics: [{ label: "原币种余额", value: `${localRemText} / ${localLimText}` }],
+            statusNote: `已从 GCP 赠金页同步月度赠金：剩余 ${localRemText} / ${localLimText}（折算 $${scaledUsd ?? 0}/$10）`,
+          });
+        }
+      }
+    }
+
+    if (!hasGcpCredit) {
+      const remMatch =
+        text.match(
+          new RegExp(
+            `(?:remaining\\s*credit|credits?\\s*remaining|promotional\\s*credits?|剩余赠金|可用赠金|促销赠金)[\\s\\S]{0,25}?(${CURRENCY_SYM})\\s*${NUM_PART}`,
+            "i"
+          )
+        ) ||
+        text.match(new RegExp(`(${CURRENCY_SYM})\\s*${NUM_PART}\\s*(?:remaining|left|剩余)`, "i")) ||
+        text.match(new RegExp(`(?:赠金|剩余)[\\s\\S]{0,20}?()${NUM_PART}\\s*(?:美元|USD)`, "i"));
+
+      if (remMatch) {
+        const sym = remMatch[1] || "$";
+        const rem = toNum(remMatch[2]);
+        if (rem !== null) {
+          if (isUsdCurrency(sym)) {
+            items.push({
+              id: "gcp-credits-billing",
+              remaining: rem,
+              statusNote: "已从 GCP Billing 页面同步可见赠金余额",
+            });
+          } else {
+            const localRemText = formatMoney(sym, rem);
+            items.push({
+              id: "gcp-credits-billing",
+              metaMetrics: [{ label: "原币种赠金", value: localRemText }],
+              statusNote: `已从 GCP Billing 同步可见赠金余额：${localRemText}`,
+            });
+          }
+        }
+      } else {
+        // 在结算账号列表页可先读取过去 30 天支出
+        const spendMatch =
+          text.match(new RegExp(`过去\\s*30\\s*天的支出[\\s\\S]{0,60}?(${CURRENCY_SYM})\\s*${NUM_PART}`, "i")) ||
+          text.match(new RegExp(`(?:有效|Active)[\\s\\S]{0,30}?(${CURRENCY_SYM})\\s*${NUM_PART}`, "i"));
+        if (spendMatch) {
+          const sym = spendMatch[1] || "$";
+          const spend = toNum(spendMatch[2]);
+          if (spend !== null) {
+            const spendText = isUsdCurrency(sym) ? `$${spend}` : formatMoney(sym, spend);
+            items.push({
+              id: "gcp-credits-billing",
+              ...(isUsdCurrency(sym) ? { used: spend } : { metaMetrics: [{ label: "过去30天支出", value: spendText }] }),
+              statusNote: discoveredBillingAccountId
+                ? `已关联结算账号 ${discoveredBillingAccountId}（过去 30 天支出 ${spendText}）`
+                : `已从 GCP Billing 同步过去 30 天支出 ${spendText}`,
+            });
+          }
         }
       }
     }
@@ -539,8 +696,9 @@
   }
 
   function extractForCurrentPage() {
+    const visibleText = ((document.body && document.body.innerText) || "").trim();
     const text = getPageText();
-    const gate = detectGate(text);
+    const gate = detectGate(visibleText, text);
     const snippet = buildSnippet(text);
     if (gate) {
       return {

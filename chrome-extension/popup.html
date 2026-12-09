@@ -10,7 +10,7 @@
     <div class="wrap">
       <header class="head">
         <div>
-          <h1>Google 额度中心 · 同步桥 <span id="extVersion" class="hint" style="font-weight: 500;">v1.5.0</span></h1>
+          <h1>Google 额度中心 · 同步桥 <span id="extVersion" class="hint" style="font-weight: 500;">v1.5.1</span></h1>
           <p class="sub">联动 Chrome 登录态与本地 Antigravity</p>
         </div>
         <span id="statusBadge" class="badge badge-warn">检测中...</span>
@@ -26,7 +26,10 @@
           <span class="hint">本地端口：127.0.0.1:<span id="portText">47921</span></span>
           <button id="syncNowBtn" type="button" class="btn">立即全量同步</button>
         </div>
-        <div id="rateLimitHint" class="hint" style="margin-top: 4px;"></div>
+        <div class="row-between" style="margin-top: 4px;">
+          <div id="rateLimitHint" class="hint"></div>
+          <button id="resetGuardBtn" type="button" class="btn" style="display: none; padding: 3px 7px; font-size: 11px; white-space: nowrap;">解除保护</button>
+        </div>
       </section>
 
       <section class="box">
