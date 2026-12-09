@@ -24,7 +24,21 @@
 
 ---
 
-## 二、环境要求
+## 二、隐私、授权与数据流向说明
+
+1. **不需单独授权 Google 账号（无第三方 OAuth）**
+   - 默认的 Chrome 自动同步模式**只复用你本机 Chrome 里现有的 Google 登录态**：扩展会临时在后台打开对应官方页面读取页面上可见的余额文本，采集完毕立刻关闭标签页。
+   - 扩展清单 `chrome-extension/manifest.json` 仅申请 `storage`、`tabs`、`alarms`、`scripting` 权限，**不申请 `cookies` 权限**，也不接触任何账号密码。
+   - 仅当你主动启用「可选 GCP 官方 API 同步」时，才需要在本机通过 Google 官方 CLI（`gcloud auth application-default login`）直连 Google Cloud 官方接口。
+2. **零云端服务端，数据 100% 留在本机**
+   - 本项目**没有任何远程服务器、中转服务或统计埋点**。
+   - 完整数据流向：`本机 Chrome 官方页面可见文本` → `仅限本机回环 http://127.0.0.1:47921`（强制校验本机随机生成的 32 位 `X-Quota-Hub-Token`，且仅放行扩展 Origin）→ `本机 state.json`。
+3. **开源透明可自查**
+   - `chrome-extension/manifest.json` 的 `host_permissions` 中除 Google 官方域名外，唯一的非 Google 地址就是 `http://127.0.0.1:47921/*`，全部代码基于 MIT 开源，欢迎随时核查。
+
+---
+
+## 三、环境要求
 
 - **Node.js** `>= 20.0.0`（推荐 20 LTS 或 22 LTS）与 **npm** `>= 10`
 - **Google Antigravity**（支持 MCP Apps 插件）
@@ -32,7 +46,7 @@
 
 ---
 
-## 三、一键安装（推荐）
+## 四、一键安装（推荐）
 
 先克隆仓库：
 
@@ -72,7 +86,7 @@ npm run build
 
 ---
 
-## 四、加载 Chrome 自动同步扩展与配对
+## 五、加载 Chrome 自动同步扩展与配对
 
 1. **重启或刷新 Google Antigravity**，在侧边栏（`aux_pane`）或全局页面（`global`）打开 **「Google 额度中心」**。
 2. 点击右上角 **「设置」** → 找到 **「3. Google Chrome 自动同步扩展配对」** → 点击 **「复制 Token」**（32 位十六进制密钥，仅保存在本地）。
@@ -84,7 +98,7 @@ npm run build
 
 ---
 
-## 五、防风控保护机制（`v1.5.1` 内置）
+## 六、防风控保护机制（`v1.5.1` 内置）
 
 为避免高频打开 Google 页面引发代理异常或账号风控，Chrome 扩展内置 **5 层保护**：
 
@@ -96,7 +110,7 @@ npm run build
 
 ---
 
-## 六、可选：启用 GCP 官方 API 同步
+## 七、可选：启用 GCP 官方 API 同步
 
 1. 本地安装 Google Cloud CLI 并登录 ADC：
    ```bash
@@ -107,7 +121,7 @@ npm run build
 
 ---
 
-## 七、常见问题排查
+## 八、常见问题排查
 
 - **Chrome 扩展显示「Token 未匹配」**：确认粘贴的是设置弹窗里的 **32 位十六进制 Token**（没有误粘文件夹路径或前后空格）。
 - **Antigravity 内无法直接点「复制 Token」**：部分沙盒环境会限制剪贴板 API，点击后若提示「已选中，请按 Ctrl+C」，直接按 `Ctrl+C` 复制即可。
@@ -115,7 +129,7 @@ npm run build
 
 ---
 
-## 八、更新日志
+## 九、更新日志
 
 - **最新版本：`v1.5.1`（2026-12-09）**：修复 GCP 结算页隐藏 `gstatic` 误判触发熔断与 Developer Program 导航栏提前命中问题，新增日元/欧元/英镑等多币种赠金解析与弹窗「解除保护」按钮，并优化服务端同步计数与周期窗口自动滚动。
 - 完整更新说明请查看：[CHANGELOG.md](CHANGELOG.md)。
