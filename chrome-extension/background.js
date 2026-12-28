@@ -49,8 +49,8 @@ const SITES = [
   },
   {
     key: "gemini_web",
-    label: "Gemini 网页端状态检测",
-    url: "https://gemini.google.com/app",
+    label: "Gemini 网页端用量限额",
+    url: "https://gemini.google.com/usage",
     defaultEnabled: true,
   },
   {
@@ -290,10 +290,19 @@ async function collectSiteInBackground(site, cfg) {
 
     await waitForTabLoad(tab.id, 12000);
 
-    const maxAttempts = site.key === "gcp_billing" ? 5 : site.key === "flow" ? 4 : 3;
+    const maxAttempts =
+      site.key === "gcp_billing"
+        ? 5
+        : site.key === "flow" || site.key === "gemini_web"
+          ? 4
+          : 3;
     let lastResponse = null;
     for (let attempt = 0; attempt < maxAttempts; attempt++) {
-      await sleep(site.key === "flow" || site.key === "gcp_billing" ? 2500 : 2000);
+      await sleep(
+        site.key === "flow" || site.key === "gcp_billing" || site.key === "gemini_web"
+          ? 2500
+          : 2000
+      );
       try {
         const currentTab = await api.tabs.get(tab.id);
         if (currentTab?.url) {

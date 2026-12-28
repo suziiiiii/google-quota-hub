@@ -177,6 +177,23 @@ export class QuotaStore {
             items = [...cleanPresets, ...customItems];
           }
 
+          let migratedGeminiUrl = false;
+          items = items.map((item) => {
+            if (
+              item.id === "gemini-web-flagship" &&
+              (item.officialUrl === "https://gemini.google.com/" ||
+                item.officialUrl === "https://gemini.google.com/app")
+            ) {
+              migratedGeminiUrl = true;
+              return {
+                ...item,
+                officialUrl: "https://gemini.google.com/usage",
+                officialLinkLabel: "Gemini 用量限额",
+              };
+            }
+            return item;
+          });
+
           const merged: PersistedState = {
             schemaVersion: SCHEMA_VERSION,
             plan: parsed.plan,
@@ -188,7 +205,7 @@ export class QuotaStore {
           };
           this.rolloverMonthFlags(merged);
           this.stateMtimeMs = stat.mtimeMs;
-          if (isLegacyV1) {
+          if (isLegacyV1 || migratedGeminiUrl) {
             this.persist(merged);
           }
           return merged;
@@ -625,9 +642,23 @@ export class QuotaStore {
         nextUsed = clampNumber(nextLimit - u.remaining);
       }
 
+      const validPrimaryReset =
+        typeof u.nextResetAt === "string" && !Number.isNaN(Date.parse(u.nextResetAt))
+          ? u.nextResetAt
+          : item.nextResetAt;
+
+      const validSecondaryReset =
+        typeof u.secondaryNextResetAt === "string" &&
+        !Number.isNaN(Date.parse(u.secondaryNextResetAt))
+          ? u.secondaryNextResetAt
+          : undefined;
+
       const nextSecondary =
         item.secondaryWindow &&
-        (typeof u.secondaryUsed === "number" || typeof u.secondaryLimit === "number")
+        (typeof u.secondaryUsed === "number" ||
+          typeof u.secondaryLimit === "number" ||
+          typeof u.secondaryUnit === "string" ||
+          validSecondaryReset !== undefined)
           ? {
               ...item.secondaryWindow,
               used:
@@ -638,6 +669,11 @@ export class QuotaStore {
                 typeof u.secondaryLimit === "number"
                   ? clampNumber(u.secondaryLimit)
                   : item.secondaryWindow.limit,
+              unit:
+                typeof u.secondaryUnit === "string" && u.secondaryUnit.trim().length > 0
+                  ? u.secondaryUnit.trim()
+                  : item.secondaryWindow.unit,
+              nextResetAt: validSecondaryReset ?? item.secondaryWindow.nextResetAt,
             }
           : item.secondaryWindow;
 
@@ -647,6 +683,11 @@ export class QuotaStore {
         synced: true,
         used: nextUsed,
         limit: nextLimit,
+        unit:
+          typeof u.unit === "string" && u.unit.trim().length > 0
+            ? u.unit.trim()
+            : item.unit,
+        nextResetAt: validPrimaryReset,
         claimedThisMonth:
           typeof u.claimedThisMonth === "boolean"
             ? u.claimedThisMonth

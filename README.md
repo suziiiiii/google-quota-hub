@@ -1,6 +1,6 @@
 # Google 额度中心（Google Quota Hub）
 
-一个专为 **Google Antigravity** 打造的 MCP App 插件 + **Chrome / Firefox / Zen 同步扩展（`v1.5.2`）**，帮你在一个面板内统一追踪 **Google AI Pro / AI Ultra / Free** 会员全系权益与真实余额：
+一个专为 **Google Antigravity** 打造的 MCP App 插件 + **Chrome / Firefox / Zen 同步扩展（`v1.6.0`）**，帮你在一个面板内统一追踪 **Google AI Pro / AI Ultra / Free** 会员全系权益与真实余额：
 
 - **赠金与云账单**：Google Developer Program 每月 $10 Cloud 赠金（含本月领取状态与到期日）、GCP Free Credit / 通用赠金与预算
 - **Gemini & AI Studio**：Gemini 网页端会员状态、5 小时 + 每周双窗口追踪、AI Studio RPD / RPM / TPM 速率
@@ -101,7 +101,7 @@ npm run build
 
 ---
 
-## 六、防风控保护机制（`v1.5.2` 内置）
+## 六、防风控保护机制（`v1.6.0` 内置）
 
 为避免高频打开 Google 页面引发代理异常或账号风控，浏览器扩展内置 **5 层保护**：
 
@@ -134,7 +134,7 @@ npm run build
 
 ## 九、更新日志
 
-- **最新版本：`v1.5.2`（2026-12-12）**：默认切换为纯手动同步模式（仅点击「立即全量同步」时同步，避免频繁开关浏览器重复触发），并修复中途关闭浏览器导致冷却时间戳未落盘的问题。
+- **最新版本：`v1.6.0`（2026-12-28）**：支持从 `gemini.google.com/usage` 自动同步 **Gemini 网页端真实双窗口用量百分比（当前用量 / 每周限额）与精确重置时间**，并补齐白屏/加载中防误判保护；同时包含 PR #2 贡献的 `pnpm` 安装与 Firefox / Zen 浏览器支持。
 - 完整更新说明请查看：[CHANGELOG.md](CHANGELOG.md)。
 
 ---

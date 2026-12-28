@@ -4,6 +4,25 @@
 
 ---
 
+## [v1.6.0] - 2026-12-28
+
+### Gemini 网页端真实用量限额同步（`gemini.google.com/usage`）
+
+1. **浏览器扩展（`v1.6.0`）**
+   - 将 `gemini_web` 巡检地址切换为 `https://gemini.google.com/usage`，并放宽轮询至最多 4 次（每次 2.5s）。
+   - 新增中英文双窗口解析：精确提取 **当前用量**（`已使用 X%` + 重置时间如 `20:45`）与 **每周限额**（`已使用 X%` + 重置时间如 `1月3日16:45`，自动处理 12 月底跨年），以及可选的 **额外用量** 开关状态。
+   - 优先从「用量限额 PRO/ULTRA」标题识别真实会员等级，并剔除「使用 AI Ultra」推广横幅，避免误判。
+2. **Antigravity 插件服务端与数据结构**
+   - 扩展 `BrowserSyncItemUpdate` 与 `/sync` 校验 schema，支持同步 `unit`、`nextResetAt`、`secondaryUnit`、`secondaryNextResetAt`。
+   - `gemini-web-flagship` 默认官方链接及旧 `state.json` 迁移至 `https://gemini.google.com/usage`（标签「Gemini 用量限额」）。
+3. **SPA 白屏与加载中防误判加固**
+   - `extractGeminiWeb()` 与 `extractJules()` 遇到空文本/未渲染内容直接返回 `[]` 继续轮询，消除白屏假 `ok`。
+   - `extractNotebookLm()` 识别 `正在加载笔记本…` / `Loading notebooks` 时返回 `loading: true` 等待完整渲染。
+4. **合并社区贡献（PR #2 by @Cyame）**
+   - 支持 `pnpm` 安装（`bash install.sh pnpm` / `.\install.ps1 pnpm`）与共用源码构建生成 `firefox-extension/`（适配 Firefox / Zen 浏览器，本地桥接放行 `moz-extension://` 并保留 Token 校验）。
+
+---
+
 ## [v1.5.2] - 2026-12-12
 
 ### Chrome 自动同步扩展（`v1.5.2`）

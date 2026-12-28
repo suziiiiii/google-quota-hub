@@ -9,6 +9,8 @@ const BrowserSyncItemSchema = z.object({
   used: z.number().min(0).optional(),
   remaining: z.number().min(0).optional(),
   limit: z.number().min(0).optional(),
+  unit: z.string().optional(),
+  nextResetAt: z.string().optional(),
   claimedThisMonth: z.boolean().optional(),
   metaMetrics: z
     .array(
@@ -21,6 +23,8 @@ const BrowserSyncItemSchema = z.object({
   statusNote: z.string().optional(),
   secondaryUsed: z.number().min(0).optional(),
   secondaryLimit: z.number().min(0).optional(),
+  secondaryUnit: z.string().optional(),
+  secondaryNextResetAt: z.string().optional(),
   notes: z.string().optional(),
 });
 

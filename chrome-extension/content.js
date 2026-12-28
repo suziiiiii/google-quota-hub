@@ -593,13 +593,202 @@
     };
   }
 
-  function extractGeminiWeb(text) {
-    const hitLimit = /you['’]ve reached your.*limit|limit reached|已达到.*上限|暂时达到使用上限|try again later/i.test(
-      text
+  const MONTH_MAP = {
+    jan: 0, january: 0,
+    feb: 1, february: 1,
+    mar: 2, march: 2,
+    apr: 3, april: 3,
+    may: 4,
+    jun: 5, june: 5,
+    jul: 6, july: 6,
+    aug: 7, august: 7,
+    sep: 8, sept: 8, september: 8,
+    oct: 9, october: 9,
+    nov: 10, november: 10,
+    dec: 11, december: 11,
+  };
+
+  function to24Hour(hour, ampm) {
+    let h = Number(hour);
+    if (!Number.isFinite(h)) return null;
+    if (ampm) {
+      const a = String(ampm).toUpperCase();
+      if (a === "PM" && h < 12) h += 12;
+      if (a === "AM" && h === 12) h = 0;
+    }
+    if (h < 0 || h > 23) return null;
+    return h;
+  }
+
+  function parseGeminiResetTime(rawText, now = new Date()) {
+    const s = String(rawText || "").replace(/\s+/g, " ").trim();
+    if (!s) return undefined;
+
+    // 1) 中文完整/省略年份格式：2027年1月3日 16:45 或 1月3日16:45
+    const zhDate = s.match(/(?:(\d{4})\s*年\s*)?(\d{1,2})\s*月\s*(\d{1,2})\s*日\s*(\d{1,2}):(\d{2})/);
+    if (zhDate) {
+      const explicitYear = zhDate[1] ? Number(zhDate[1]) : null;
+      const month = Number(zhDate[2]) - 1;
+      const day = Number(zhDate[3]);
+      const hour = Number(zhDate[4]);
+      const minute = Number(zhDate[5]);
+      if (month >= 0 && month <= 11 && day >= 1 && day <= 31 && hour >= 0 && hour <= 23 && minute >= 0 && minute <= 59) {
+        let year = explicitYear ?? now.getFullYear();
+        const candidate = new Date(year, month, day, hour, minute, 0, 0);
+        if (!explicitYear && candidate.getTime() < now.getTime() - 24 * 60 * 60 * 1000) {
+          year += 1;
+          candidate.setFullYear(year);
+        }
+        if (!Number.isNaN(candidate.getTime())) return candidate.toISOString();
+      }
+    }
+
+    // 2) 英文月日时间格式：Jan 3, 4:45 PM / Jan 3 at 16:45
+    const enDate = s.match(
+      /\b(Jan(?:uary)?|Feb(?:ruary)?|Mar(?:ch)?|Apr(?:il)?|May|Jun(?:e)?|Jul(?:y)?|Aug(?:ust)?|Sep(?:t(?:ember)?)?|Oct(?:ober)?|Nov(?:ember)?|Dec(?:ember)?)\s+(\d{1,2})(?:,?\s*(\d{4}))?(?:,|\s+at)?\s+(\d{1,2}):(\d{2})\s*(AM|PM)?\b/i
     );
-    const nearLimit = /almost at your limit|approaching.*limit|即将达到.*上限/i.test(text);
-    const tierMatch = text.match(/\b(Pro|Ultra)\b/);
-    const tierStr = tierMatch ? `${tierMatch[1]} 会员` : "网页端";
+    if (enDate) {
+      const month = MONTH_MAP[enDate[1].toLowerCase()];
+      const day = Number(enDate[2]);
+      const explicitYear = enDate[3] ? Number(enDate[3]) : null;
+      const hour = to24Hour(enDate[4], enDate[6]);
+      const minute = Number(enDate[5]);
+      if (month !== undefined && day >= 1 && day <= 31 && hour !== null && minute >= 0 && minute <= 59) {
+        let year = explicitYear ?? now.getFullYear();
+        const candidate = new Date(year, month, day, hour, minute, 0, 0);
+        if (!explicitYear && candidate.getTime() < now.getTime() - 24 * 60 * 60 * 1000) {
+          year += 1;
+          candidate.setFullYear(year);
+        }
+        if (!Number.isNaN(candidate.getTime())) return candidate.toISOString();
+      }
+    }
+
+    // 3) 纯时间格式：20:45 或 8:45 PM
+    const timeOnly = s.match(/\b(\d{1,2}):(\d{2})\s*(AM|PM)?\b/i);
+    if (timeOnly) {
+      const hour = to24Hour(timeOnly[1], timeOnly[3]);
+      const minute = Number(timeOnly[2]);
+      if (hour !== null && minute >= 0 && minute <= 59) {
+        const candidate = new Date(now.getFullYear(), now.getMonth(), now.getDate(), hour, minute, 0, 0);
+        if (candidate.getTime() <= now.getTime()) {
+          candidate.setDate(candidate.getDate() + 1);
+        }
+        if (!Number.isNaN(candidate.getTime())) return candidate.toISOString();
+      }
+    }
+
+    return undefined;
+  }
+
+  function extractGeminiUsageBlock(blockText) {
+    if (!blockText) return null;
+    const pctMatch =
+      blockText.match(/已使用\s*(\d+(?:\.\d+)?)\s*%/i) ||
+      blockText.match(/(\d+(?:\.\d+)?)\s*%\s*(?:used|已使用)/i);
+    if (!pctMatch) return null;
+    const pct = Math.min(100, Math.max(0, Math.round(Number(pctMatch[1]) * 100) / 100));
+    const resetMatch = blockText.match(/(?:重置时间|Resets?(?:\s+at)?)\s*[:：]?\s*([^\n|·。；;]{3,32})/i);
+    const resetRaw = resetMatch ? resetMatch[1].replace(/已使用.*$/i, "").trim() : "";
+    const resetIso = resetRaw ? parseGeminiResetTime(resetRaw) : undefined;
+    return { pct, resetRaw, resetIso };
+  }
+
+  function extractGeminiWeb(text) {
+    const trimmed = String(text || "").trim();
+    if (trimmed.length < 20) return [];
+
+    // 优先从「用量限额 PRO/ULTRA」标题读取真实等级；否则先剔除升级推广横幅再匹配，防止误判为 Ultra
+    const headerTierMatch = trimmed.match(/(?:用量限额|Usage\s*limits?)\s*(PRO|ULTRA)\b/i);
+    const sanitizedForTier = trimmed
+      .replace(/使用\s*AI\s*Ultra[\s\S]{0,80}/gi, " ")
+      .replace(/Upgrade\s+to\s+(?:Google\s+)?AI\s*Ultra[\s\S]{0,80}/gi, " ");
+    const fallbackTierMatch = sanitizedForTier.match(/\b(Pro|Ultra)\b/i);
+    const tierRaw = headerTierMatch ? headerTierMatch[1] : fallbackTierMatch ? fallbackTierMatch[1] : "";
+    const tierNormalized = tierRaw ? tierRaw.toUpperCase() : "";
+    const tierStr = tierNormalized ? `${tierNormalized} 会员` : "网页端";
+
+    const isUsagePage =
+      location.pathname.startsWith("/usage") ||
+      /(?:用量限额|Usage\s*limits?)[\s\S]{0,200}(?:当前用量|Current\s*usage|每周限额|Weekly\s*limit)/i.test(
+        trimmed
+      );
+
+    // 1) /usage 用量限额页面：精准解析双窗口百分比与重置时间
+    if (isUsagePage) {
+      const currentBlockMatch = trimmed.match(
+        /(?:当前用量|Current\s*usage)([\s\S]{0,160}?)(?=(?:每周限额|Weekly\s*limit|使用\s*AI\s*Ultra|Upgrade\s+to|用量设置|Extra\s*usage|$))/i
+      );
+      const weeklyBlockMatch = trimmed.match(
+        /(?:每周限额|Weekly\s*limit)([\s\S]{0,160}?)(?=(?:使用\s*AI\s*Ultra|Upgrade\s+to|用量设置|Extra\s*usage|$))/i
+      );
+
+      const currentData = currentBlockMatch ? extractGeminiUsageBlock(currentBlockMatch[1]) : null;
+      const weeklyData = weeklyBlockMatch ? extractGeminiUsageBlock(weeklyBlockMatch[1]) : null;
+
+      if (currentData || weeklyData) {
+        const extraMatch = trimmed.match(/(?:额外用量|Extra\s*usage)\s*[:：]?\s*(已关闭|已开启|Off|On)/i);
+        const metaMetrics = [];
+        if (currentData) {
+          metaMetrics.push({
+            label: "当前用量",
+            value: `${currentData.pct}%${currentData.resetRaw ? ` · ${currentData.resetRaw} 重置` : ""}`,
+          });
+        }
+        if (weeklyData) {
+          metaMetrics.push({
+            label: "每周限额",
+            value: `${weeklyData.pct}%${weeklyData.resetRaw ? ` · ${weeklyData.resetRaw} 重置` : ""}`,
+          });
+        }
+        if (extraMatch) {
+          const val = extraMatch[1];
+          const label = /^off$/i.test(val) ? "已关闭" : /^on$/i.test(val) ? "已开启" : val;
+          metaMetrics.push({ label: "额外用量", value: label });
+        }
+
+        const curText = currentData ? `${currentData.pct}%` : "--";
+        const wkText = weeklyData ? `${weeklyData.pct}%` : "--";
+        return [
+          {
+            id: "gemini-web-flagship",
+            ...(currentData
+              ? {
+                  used: currentData.pct,
+                  limit: 100,
+                  unit: "%",
+                  ...(currentData.resetIso ? { nextResetAt: currentData.resetIso } : {}),
+                }
+              : {}),
+            ...(weeklyData
+              ? {
+                  secondaryUsed: weeklyData.pct,
+                  secondaryLimit: 100,
+                  secondaryUnit: "%",
+                  ...(weeklyData.resetIso ? { secondaryNextResetAt: weeklyData.resetIso } : {}),
+                }
+              : {}),
+            ...(metaMetrics.length > 0 ? { metaMetrics } : {}),
+            statusNote: `已从 Gemini 用量限额页同步（${tierStr}）：当前已用 ${curText} · 每周已用 ${wkText}`,
+          },
+        ];
+      }
+
+      // 在 /usage 页面但卡片百分比尚未渲染完，返回空数组继续轮询
+      return [];
+    }
+
+    // 2) 非 /usage 页面（如 /app）：仅在命中实质页面内容后才返回在线状态，防止白屏假 ok
+    if (
+      !/Gemini|发起新对话|Ask\s*Gemini|New\s*chat|已达到.*上限|limit\s*reached/i.test(trimmed)
+    ) {
+      return [];
+    }
+
+    const hitLimit = /you['’]ve reached your.*limit|limit reached|已达到.*上限|暂时达到使用上限|try again later/i.test(
+      trimmed
+    );
+    const nearLimit = /almost at your limit|approaching.*limit|即将达到.*上限/i.test(trimmed);
 
     return [
       {
@@ -608,46 +797,67 @@
           ? `已触发限流提示（${tierStr}当前已达周期上限）`
           : nearLimit
             ? `接近周期上限（${tierStr}提示即将达限）`
-            : `已确认 ${tierStr}在线（网页端正常，Google 不展示精确剩余次数）`,
+            : `已确认 ${tierStr}在线（网页端正常，打开用量限额页可同步精确百分比）`,
       },
     ];
   }
 
   function extractNotebookLm(text) {
-    const matches = text.match(/notebook|笔记本/gi);
-    if (!matches) return [];
-    const hasPro = /\bPRO\b/.test(text);
-    const audioMatch = text.match(/(\d+)\s*(?:\/|of)\s*(\d+)\s*(?:audio\s*overviews?|音频概览)/i);
+    const trimmed = String(text || "").trim();
+    const hasPro = /\bPRO\b/.test(trimmed);
+    const audioMatch = trimmed.match(/(\d+)\s*(?:\/|of)\s*(\d+)\s*(?:audio\s*overviews?|音频概览)/i);
+    if (
+      /正在加载笔记本|Loading\s*notebooks/i.test(trimmed) &&
+      !hasPro &&
+      !audioMatch
+    ) {
+      return { items: [], loading: true };
+    }
+    const matches = trimmed.match(/notebook|笔记本/gi);
+    if (!matches) return { items: [], loading: false };
     if (audioMatch) {
       const used = toNum(audioMatch[1]);
       const limit = toNum(audioMatch[2]);
       if (used !== null && limit !== null) {
-        return [
-          {
-            id: "gemini-notebook",
-            used,
-            limit,
-            statusNote: hasPro
-              ? "已确认 Gemini Notebook PRO（已同步 Audio Overviews 配额）"
-              : "已从 NotebookLM 同步 Audio Overviews 配额",
-          },
-        ];
+        return {
+          items: [
+            {
+              id: "gemini-notebook",
+              used,
+              limit,
+              statusNote: hasPro
+                ? "已确认 Gemini Notebook PRO（已同步 Audio Overviews 配额）"
+                : "已从 NotebookLM 同步 Audio Overviews 配额",
+            },
+          ],
+          loading: false,
+        };
       }
     }
-    return [
-      {
-        id: "gemini-notebook",
-        statusNote: hasPro
-          ? "已确认 Gemini Notebook PRO 在线"
-          : "NotebookLM 已登录在线（未展示精确今日 Audio 计数）",
-      },
-    ];
+    return {
+      items: [
+        {
+          id: "gemini-notebook",
+          statusNote: hasPro
+            ? "已确认 Gemini Notebook PRO 在线"
+            : "NotebookLM 已登录在线（未展示精确今日 Audio 计数）",
+        },
+      ],
+      loading: false,
+    };
   }
 
   function extractJules(text) {
-    const hasPro = /\bPRO\b/.test(text);
-    const windDown = /wind down on December 31,\s*2026/i.test(text);
-    const dailyLimitMatch = text.match(
+    const trimmed = String(text || "").trim();
+    if (
+      trimmed.length < 20 ||
+      !/jules|session|task|\bPRO\b|wind\s*down/i.test(trimmed)
+    ) {
+      return [];
+    }
+    const hasPro = /\bPRO\b/.test(trimmed);
+    const windDown = /wind down on December 31,\s*2026/i.test(trimmed);
+    const dailyLimitMatch = trimmed.match(
       /daily\s*session\s*limit\s*\(\s*(\d+)\s*\/\s*(\d+)\s*\)/i
     );
     if (dailyLimitMatch) {
@@ -668,7 +878,7 @@
       }
     }
 
-    const taskMatch = text.match(/(\d+)\s*(?:\/|of)\s*(\d+)\s*(?:tasks?|任务)/i);
+    const taskMatch = trimmed.match(/(\d+)\s*(?:\/|of)\s*(\d+)\s*(?:tasks?|任务)/i);
     if (taskMatch) {
       const used = toNum(taskMatch[1]);
       const limit = toNum(taskMatch[2]);
@@ -736,7 +946,9 @@
     } else if (host === "gemini.google.com") {
       items = extractGeminiWeb(text);
     } else if (host === "notebook.google.com" || host === "notebooklm.google.com") {
-      items = extractNotebookLm(text);
+      const nbRes = extractNotebookLm(text);
+      items = nbRes.items;
+      loading = nbRes.loading;
     } else if (host === "jules.google" || host === "jules.google.com") {
       items = extractJules(text);
     }

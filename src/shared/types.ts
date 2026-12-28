@@ -120,11 +120,15 @@ export interface BrowserSyncItemUpdate {
   used?: number;
   remaining?: number;
   limit?: number;
+  unit?: string;
+  nextResetAt?: string;
   claimedThisMonth?: boolean;
   metaMetrics?: QuotaMetaMetric[];
   statusNote?: string;
   secondaryUsed?: number;
   secondaryLimit?: number;
+  secondaryUnit?: string;
+  secondaryNextResetAt?: string;
   notes?: string;
 }
 
