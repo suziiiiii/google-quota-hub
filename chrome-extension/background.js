@@ -62,7 +62,7 @@ const SITES = [
   {
     key: "flow_music",
     label: "Flow Music 音乐积分",
-    url: "https://www.flowmusic.app/profile",
+    url: "https://www.flowmusic.app/settings",
     defaultEnabled: true,
   },
   {

@@ -855,7 +855,7 @@
 
   function findFlowMusicMenuButton() {
     if (!document.querySelector && !document.querySelectorAll) return null;
-    const FM_EXCLUDE_RE = /grant\s*access|授权|edit\s*profile|编辑|share|分享|play|播放|pause|暂停|sign\s*out|退出|log\s*out|upgrade|升级|delete|删除|subscribe|订阅/i;
+    const FM_EXCLUDE_RE = /grant\s*access|授予访问权限|授权|edit\s*profile|编辑|share|分享|play|播放|pause|暂停|sign\s*out|退出|log\s*out|upgrade|升级|delete|删除|subscribe|订阅/i;
 
     const exact = document.querySelector?.('button[aria-label="Settings menu"]');
     if (exact && typeof exact.click === "function" && isElementVisible(exact) && !FM_EXCLUDE_RE.test(getControlLabel(exact))) {
@@ -907,26 +907,91 @@
     return bestBtn;
   }
 
-  async function extractFlowMusic(text, allowInteract) {
-    let workingText = `${String(text || "")}\n${getOverlayText()}`;
-    const findCredits = (src) =>
-      src.match(/(\d+(?:,\d{3})*)\s*(?:credits?\b|积分|点数)/i) ||
-      src.match(/(?:credits?|积分|点数)\s*[:：]?\s*(\d+(?:,\d{3})*)/i);
+  function sanitizeFlowMusicHistory(src) {
+    return String(src || "")
+      .replace(/(?:Gifted|Granted)\s+\d+(?:,\d{3})*\s*credits?\b/gi, " ")
+      .replace(/\d+(?:,\d{3})*\s*credits?\s*(?:granted|gifted)\b/gi, " ");
+  }
 
-    let match = findCredits(workingText);
+  function triggerRadixMenuOpen(btn) {
+    if (!btn) return;
+    if (typeof btn.dispatchEvent === "function") {
+      try {
+        if (typeof PointerEvent === "function") {
+          btn.dispatchEvent(new PointerEvent("pointerdown", { bubbles: true, cancelable: true, button: 0 }));
+        }
+      } catch {
+        // ignore PointerEvent error
+      }
+      try {
+        if (typeof MouseEvent === "function") {
+          btn.dispatchEvent(new MouseEvent("mousedown", { bubbles: true, cancelable: true, button: 0 }));
+        }
+      } catch {
+        // ignore MouseEvent error
+      }
+    }
+    if (typeof btn.click === "function") {
+      btn.click();
+    }
+  }
+
+  async function extractFlowMusic(text, allowInteract) {
+    const isSettingsPage = Boolean(location.pathname && location.pathname.startsWith("/settings"));
+    const findSettingsCredits = (src) =>
+      src.match(/积分\s*(\d+(?:,\d{3})*)\s*可用/i) ||
+      src.match(/Credits\s*(\d+(?:,\d{3})*)\s*(?:available|remaining)/i) ||
+      src.match(/(\d+(?:,\d{3})*)\s*(?:可用\s*积分|credits?\s*(?:available|remaining))/i);
+
+    const findMenuCredits = (src) => {
+      const sanitized = sanitizeFlowMusicHistory(src);
+      return (
+        sanitized.match(/(\d+(?:,\d{3})*)\s*(?:credits?\b|积分|点数)/i) ||
+        sanitized.match(/(?:credits?|积分|点数)\s*[:：]?\s*(\d+(?:,\d{3})*)/i)
+      );
+    };
+
+    const parseTier = (src) => {
+      const labelled = src.match(/(?:等级|Tier|Plan)\s*[:：]?\s*(Plus|Pro|Ultra|Free)\b/i);
+      if (labelled) return labelled[1].toUpperCase();
+      const fallback = src.match(/\b(PLUS|PRO|ULTRA|FREE)\b/i);
+      return fallback ? fallback[1].toUpperCase() : "";
+    };
+
+    const overlayInit = getOverlayText();
+    let workingText = `${String(text || "")}\n${overlayInit}`;
+    const hasSettingsChrome = isSettingsPage || /积分[\s\S]{0,40}可用|Credits[\s\S]{0,40}available/i.test(workingText);
+
+    // 1) 第一优先级：零点击直读 /settings 静态积分卡片
+    let match = findSettingsCredits(workingText);
+
+    // 2) 第二优先级：非 /settings 页（或弹层文本）走剔除流水后的通用匹配
+    if (!match && !isSettingsPage) {
+      match = findMenuCredits(workingText);
+    } else if (!match && overlayInit) {
+      match = findMenuCredits(overlayInit);
+    }
+
     let debugNote = "";
 
-    if (!match && allowInteract) {
+    // 3) 非 /settings 页且允许交互时，兼容 Radix UI pointerdown 展开左下角设置菜单
+    if (!match && !hasSettingsChrome && !isSettingsPage && allowInteract) {
       const btn = findFlowMusicMenuButton();
       if (!btn) {
         debugNote = "[menuBtn=none]";
       } else {
         try {
-          btn.click();
+          triggerRadixMenuOpen(btn);
           for (let poll = 0; poll < 7; poll++) {
             await sleep(250);
-            workingText = `${getPageText()}\n${getQuotaAriaText()}\n${getOverlayText()}`;
-            match = findCredits(workingText);
+            const curPage = getPageText();
+            const curAria = getQuotaAriaText();
+            const curOverlay = getOverlayText();
+            workingText = `${curPage}\n${curAria}\n${curOverlay}`;
+            match =
+              findSettingsCredits(workingText) ||
+              (curOverlay ? findMenuCredits(curOverlay) : null) ||
+              findMenuCredits(workingText);
             if (match) break;
           }
         } catch {
@@ -943,8 +1008,7 @@
     if (match) {
       const rem = toNum(match[1]);
       if (rem !== null) {
-        const tierMatch = workingText.match(/\b(PLUS|PRO|ULTRA|FREE)\b/);
-        const tier = tierMatch ? tierMatch[1] : "";
+        const tier = parseTier(workingText);
         const formatted = rem.toLocaleString("en-US");
         return {
           items: [

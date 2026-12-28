@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "Google 额度中心 · Antigravity 自动同步桥",
-  "version": "1.7.1",
+  "version": "1.7.2",
   "description": "通过已登录 Google 的浏览器采集 Google One、Colab、Flow、Developer Program 赠金、GCP 结算等额度，同步到本地 Antigravity 插件。",
   "icons": {
     "48": "icons/icon48.png",

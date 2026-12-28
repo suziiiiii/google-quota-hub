@@ -204,13 +204,14 @@ export class QuotaStore {
             }
             if (
               item.id === "flow-music-credits" &&
-              item.officialUrl === "https://flow.google.com/"
+              (item.officialUrl === "https://flow.google.com/" ||
+                item.officialUrl === "https://www.flowmusic.app/profile")
             ) {
               migratedUrls = true;
               return {
                 ...item,
-                officialUrl: "https://www.flowmusic.app/profile",
-                officialLinkLabel: "Flow Music",
+                officialUrl: "https://www.flowmusic.app/settings",
+                officialLinkLabel: "Flow Music 积分设置",
               };
             }
             if (

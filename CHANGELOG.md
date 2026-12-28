@@ -4,6 +4,19 @@
 
 ---
 
+## [v1.7.2] - 2026-12-28
+
+### Flow Music 改为直连 `/settings` 零点击精准同步
+
+1. **巡检地址切换为官方静态积分页**（`background.js` / `presets.ts` / `store.ts`）
+   - 将 `flow_music` 巡检地址及 `flow-music-credits` 默认/迁移直达链接由 `/profile` 切换为 `https://www.flowmusic.app/settings`（标签「Flow Music 积分设置」），彻底绕开 `/profile` 页 Radix UI 下拉菜单对普通 `click()` 不响应的问题。
+2. **零点击解析 `/settings` 积分卡片与过滤历史流水**（`content.js`）
+   - 第一优先级直读 `积分 X 可用` / `Credits X available`（支持中英文）及 `等级 Plus` / `Tier Pro` 等级标签；
+   - 在 `/settings` 页避免宽泛正则误抓用量表格与「最近」流水（如 `Gifted 500 credits` / `Gifted 30 credits` / `10000 credits granted`）；
+   - 在非 `/settings` 子页保留 Radix UI 兼容触发兜底（按 `pointerdown` → `mousedown` → `click` 派发并轮询弹层），排除 `Grant access` / `授予访问权限` 等敏感按钮。
+
+---
+
 ## [v1.7.1] - 2026-12-28
 
 ### 修复 v1.7.0 实测诊断日志中的 4 项同步与文案问题
