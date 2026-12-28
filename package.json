@@ -1,6 +1,6 @@
 {
   "name": "google-quota-hub",
-  "version": "1.7.2",
+  "version": "1.8.0",
   "private": true,
   "type": "module",
   "description": "Google Antigravity MCP App plugin for unified Google AI Pro quota, credits, compute units, and billing management.",

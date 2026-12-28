@@ -9,6 +9,8 @@ export type CategoryId =
 
 export type DataSourceType = "api_sync" | "browser_sync" | "manual" | "local_import";
 
+export type SyncCapability = "auto_web" | "shared_pool" | "local_client" | "manual_only";
+
 export type ResetCycle =
   | "5h"
   | "daily"
@@ -66,6 +68,8 @@ export interface QuotaItem {
   notes?: string;
   updatedAt: string;
   synced?: boolean;
+  syncCapability?: SyncCapability;
+  sharedPoolParentId?: string;
   statusNote?: string;
   // Special capability flags
   claimableMonthly?: boolean;

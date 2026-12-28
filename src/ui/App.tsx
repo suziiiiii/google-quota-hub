@@ -44,10 +44,26 @@ function isDashboardPayload(value: unknown): value is DashboardPayload & {
   return Boolean(v.summary && Array.isArray(v.items) && v.gcp && v.thresholds);
 }
 
+function isLiveSyncedItem(item: ComputedQuotaItem): boolean {
+  return (
+    item.synced === true &&
+    (item.source === "browser_sync" ||
+      item.source === "api_sync" ||
+      item.source === "local_import")
+  );
+}
+
 export const App: React.FC = () => {
   const [dashboard, setDashboard] = useState<DashboardPayload | null>(null);
   const [activeTab, setActiveTab] = useState<TabId>("all");
   const [searchQuery, setSearchQuery] = useState("");
+  const [onlySynced, setOnlySynced] = useState<boolean>(() => {
+    try {
+      return localStorage.getItem("gqh_only_synced") === "1";
+    } catch {
+      return false;
+    }
+  });
   const [busy, setBusy] = useState(false);
   const [syncing, setSyncing] = useState(false);
   const [notice, setNotice] = useState<{
@@ -398,10 +414,31 @@ export const App: React.FC = () => {
     }
   }, [app, canSendMessage, dashboard]);
 
+  const toggleOnlySynced = useCallback(() => {
+    setOnlySynced((prev) => {
+      const next = !prev;
+      try {
+        localStorage.setItem("gqh_only_synced", next ? "1" : "0");
+      } catch {
+        // ignore storage error
+      }
+      return next;
+    });
+  }, []);
+
+  const liveSyncedCount = useMemo(() => {
+    return (dashboard?.items ?? []).filter(isLiveSyncedItem).length;
+  }, [dashboard]);
+
+  const baseItems = useMemo(() => {
+    const items = dashboard?.items ?? [];
+    return onlySynced ? items.filter(isLiveSyncedItem) : items;
+  }, [dashboard, onlySynced]);
+
   const filteredItems = useMemo(() => {
     if (!dashboard) return [];
     const q = searchQuery.trim().toLowerCase();
-    return dashboard.items.filter((item) => {
+    return baseItems.filter((item) => {
       if (activeTab !== "all" && item.category !== activeTab) return false;
       if (!q) return true;
       return (
@@ -411,22 +448,22 @@ export const App: React.FC = () => {
         item.unit.toLowerCase().includes(q)
       );
     });
-  }, [dashboard, activeTab, searchQuery]);
+  }, [dashboard, baseItems, activeTab, searchQuery]);
 
   const categoryCounts = useMemo(() => {
     const counts: Record<TabId, number> = {
-      all: dashboard?.items.length ?? 0,
+      all: baseItems.length,
       credits_billing: 0,
       gemini_api: 0,
       dev_compute: 0,
       ai_credits_media: 0,
       ecosystem_storage: 0,
     };
-    for (const item of dashboard?.items ?? []) {
+    for (const item of baseItems) {
       counts[item.category] = (counts[item.category] ?? 0) + 1;
     }
     return counts;
-  }, [dashboard]);
+  }, [baseItems]);
 
   return (
     <div ref={shellRef} className={`hub-shell ${isWideLayout ? "is-wide" : ""}`}>
@@ -661,15 +698,27 @@ export const App: React.FC = () => {
             ))}
           </div>
 
-          <div className="search-box">
-            <SearchIcon className="search-icon" />
-            <input
-              type="search"
-              className="search-input"
-              value={searchQuery}
-              onChange={(e) => setSearchQuery(e.target.value)}
-              placeholder="搜索应用、积分、赠金..."
-            />
+          <div className="filter-actions">
+            <button
+              type="button"
+              className={`tab-btn synced-toggle-btn ${onlySynced ? "active" : ""}`}
+              aria-pressed={onlySynced}
+              onClick={toggleOnlySynced}
+              title="隐藏无官方网页额度页的手动记账项，仅展示已同步的真实数据"
+            >
+              仅看实时同步
+              <span className="tab-count">{liveSyncedCount}</span>
+            </button>
+            <div className="search-box">
+              <SearchIcon className="search-icon" />
+              <input
+                type="search"
+                className="search-input"
+                value={searchQuery}
+                onChange={(e) => setSearchQuery(e.target.value)}
+                placeholder="搜索应用、积分、赠金..."
+              />
+            </div>
           </div>
         </section>
       )}
@@ -681,7 +730,8 @@ export const App: React.FC = () => {
         </div>
       ) : filteredItems.length === 0 ? (
         <div className="empty-state">
-          当前筛选条件下没有匹配的额度卡片，可清空搜索词或点击右上角「新增额度项」。
+          当前筛选条件下没有匹配的额度卡片，可清空搜索词
+          {onlySynced ? "、关闭「仅看实时同步」以查看全部权益" : ""}或点击右上角「新增额度项」。
         </div>
       ) : (
         <main className="cards-grid">

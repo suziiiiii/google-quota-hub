@@ -1,5 +1,6 @@
 import crypto from "node:crypto";
 import fs from "node:fs";
+import os from "node:os";
 import path from "node:path";
 import type {
   AlertLevel,
@@ -15,11 +16,13 @@ import type {
   PersistedState,
   PlanTier,
   QuotaItem,
+  QuotaMetaMetric,
   ResetCycle,
 } from "../shared/types.js";
 import {
   buildPresetItems,
   computeDefaultNextReset,
+  DEFAULT_SYNC_CAPABILITIES,
   getMonthKey,
   PLAN_LABELS,
 } from "./presets.js";
@@ -96,6 +99,7 @@ export class QuotaStore {
   private readonly tokenFile: string;
   private state: PersistedState;
   private stateMtimeMs = 0;
+  private nekoQuotaMtimeMs = -1;
   private bridgeToken: string;
   private bridgePort = 47921;
   private bridgeRunning = false;
@@ -177,56 +181,78 @@ export class QuotaStore {
             items = [...cleanPresets, ...customItems];
           }
 
-          let migratedUrls = false;
+          let migratedMeta = false;
           items = items.map((item) => {
+            let updated = item;
+            const cap = DEFAULT_SYNC_CAPABILITIES[item.id];
+            if (cap) {
+              if (
+                !updated.syncCapability ||
+                (cap.sharedPoolParentId && !updated.sharedPoolParentId)
+              ) {
+                migratedMeta = true;
+                updated = {
+                  ...updated,
+                  syncCapability: updated.syncCapability ?? cap.syncCapability,
+                  ...(cap.sharedPoolParentId && !updated.sharedPoolParentId
+                    ? { sharedPoolParentId: cap.sharedPoolParentId }
+                    : {}),
+                };
+              }
+            }
             if (
-              item.id === "gemini-web-flagship" &&
-              (item.officialUrl === "https://gemini.google.com/" ||
-                item.officialUrl === "https://gemini.google.com/app")
+              updated.id === "gemini-web-flagship" &&
+              (updated.officialUrl === "https://gemini.google.com/" ||
+                updated.officialUrl === "https://gemini.google.com/app")
             ) {
-              migratedUrls = true;
+              migratedMeta = true;
               return {
-                ...item,
+                ...updated,
                 officialUrl: "https://gemini.google.com/usage",
                 officialLinkLabel: "Gemini 用量限额",
               };
             }
             if (
-              item.id === "ai-studio-gemini-api" &&
-              item.officialUrl === "https://aistudio.google.com/"
+              updated.id === "ai-studio-gemini-api" &&
+              updated.officialUrl === "https://aistudio.google.com/"
             ) {
-              migratedUrls = true;
+              migratedMeta = true;
               return {
-                ...item,
+                ...updated,
                 officialUrl: "https://aistudio.google.com/rate-limit",
                 officialLinkLabel: "AI Studio 速率限制",
               };
             }
             if (
-              item.id === "flow-music-credits" &&
-              (item.officialUrl === "https://flow.google.com/" ||
-                item.officialUrl === "https://www.flowmusic.app/profile")
+              updated.id === "flow-music-credits" &&
+              (updated.officialUrl === "https://flow.google.com/" ||
+                updated.officialUrl === "https://www.flowmusic.app/profile")
             ) {
-              migratedUrls = true;
+              migratedMeta = true;
               return {
-                ...item,
+                ...updated,
                 officialUrl: "https://www.flowmusic.app/settings",
                 officialLinkLabel: "Flow Music 积分设置",
               };
             }
             if (
-              item.id === "extra-ai-credits" &&
-              item.officialUrl === "https://one.google.com/"
+              updated.id === "extra-ai-credits" &&
+              updated.officialUrl === "https://one.google.com/"
             ) {
-              migratedUrls = true;
+              migratedMeta = true;
               return {
-                ...item,
+                ...updated,
                 officialUrl: "https://one.google.com/ai/activity",
                 officialLinkLabel: "AI 点数明细",
               };
             }
-            return item;
+            return updated;
           });
+
+          const sharedRes = this.applySharedPoolLinkage(items);
+          items = sharedRes.items;
+          const localRes = this.applyLocalAntigravitySnapshot(items);
+          items = localRes.items;
 
           const merged: PersistedState = {
             schemaVersion: SCHEMA_VERSION,
@@ -239,7 +265,7 @@ export class QuotaStore {
           };
           this.rolloverMonthFlags(merged);
           this.stateMtimeMs = stat.mtimeMs;
-          if (isLegacyV1 || migratedUrls) {
+          if (isLegacyV1 || migratedMeta || sharedRes.changed || localRes.changed) {
             this.persist(merged);
           }
           return merged;
@@ -364,11 +390,279 @@ export class QuotaStore {
     };
   }
 
+  private applySharedPoolLinkage(items: QuotaItem[]): {
+    items: QuotaItem[];
+    changed: boolean;
+  } {
+    const byId = new Map(items.map((it) => [it.id, it]));
+    let changed = false;
+
+    const nextItems = items.map((item) => {
+      if (item.syncCapability !== "shared_pool" || !item.sharedPoolParentId) {
+        return item;
+      }
+      const parent = byId.get(item.sharedPoolParentId);
+      if (!parent || parent.synced !== true || parent.source !== "browser_sync") {
+        return item;
+      }
+
+      const nextSecondary = parent.secondaryWindow
+        ? {
+            label: "每周滚动上限",
+            used: clampNumber(parent.secondaryWindow.used),
+            limit: clampNumber(parent.secondaryWindow.limit),
+            unit: parent.secondaryWindow.unit,
+            cycle: parent.secondaryWindow.cycle,
+            nextResetAt: parent.secondaryWindow.nextResetAt,
+          }
+        : item.secondaryWindow;
+
+      const nextMetaMetrics: QuotaMetaMetric[] = [
+        { label: "额度来源", value: "共享 Gemini 统一额度池" },
+        ...(parent.metaMetrics ?? []),
+      ];
+
+      const nextStatusNote = `已并入 Gemini 网页端统一用量池（当前已用 ${parent.used}%${
+        parent.secondaryWindow ? ` · 每周已用 ${parent.secondaryWindow.used}%` : ""
+      }）`;
+
+      const isSame =
+        item.source === "browser_sync" &&
+        item.synced === true &&
+        item.unit === parent.unit &&
+        item.used === parent.used &&
+        item.limit === parent.limit &&
+        item.nextResetAt === parent.nextResetAt &&
+        item.statusNote === nextStatusNote &&
+        item.updatedAt === parent.updatedAt &&
+        JSON.stringify(item.secondaryWindow ?? null) === JSON.stringify(nextSecondary ?? null) &&
+        JSON.stringify(item.metaMetrics ?? null) === JSON.stringify(nextMetaMetrics);
+
+      if (isSame) return item;
+      changed = true;
+      return {
+        ...item,
+        source: "browser_sync" as const,
+        synced: true,
+        unit: parent.unit,
+        used: parent.used,
+        limit: parent.limit,
+        nextResetAt: parent.nextResetAt,
+        secondaryWindow: nextSecondary,
+        metaMetrics: nextMetaMetrics,
+        statusNote: nextStatusNote,
+        updatedAt: parent.updatedAt,
+      };
+    });
+
+    return { items: nextItems, changed };
+  }
+
+  private tryReadNekoQuotaSnapshot(): {
+    planName?: string;
+    updatedAtMs: number;
+    gemini5hUsedPct?: number;
+    gemini5hRemPct?: number;
+    gemini5hResetMs?: number;
+    geminiWkUsedPct?: number;
+    geminiWkRemPct?: number;
+    geminiWkResetMs?: number;
+    claude5hRemPct?: number;
+    claudeWkRemPct?: number;
+  } | null {
+    const filePath =
+      process.env.QUOTA_HUB_NEKO_QUOTAS_PATH?.trim() ||
+      path.join(
+        os.homedir(),
+        ".gemini",
+        "config",
+        "plugins",
+        "gemini-neko-cockpit",
+        "account_quotas.json"
+      );
+    try {
+      if (!fs.existsSync(filePath)) {
+        return null;
+      }
+      const stat = fs.statSync(filePath);
+      if (stat.mtimeMs === this.nekoQuotaMtimeMs) {
+        return null;
+      }
+      this.nekoQuotaMtimeMs = stat.mtimeMs;
+      const raw = fs.readFileSync(filePath, "utf-8");
+      const parsed = JSON.parse(raw) as {
+        accounts?: Record<string, Record<string, unknown>>;
+      };
+      if (!parsed || typeof parsed.accounts !== "object" || !parsed.accounts) {
+        return null;
+      }
+      // 严禁读取、存储或输出 email / userName 等 PII 字段，仅选取最新时间戳记录的数值字段
+      let latest: Record<string, unknown> | null = null;
+      let latestTs = -1;
+      for (const acc of Object.values(parsed.accounts)) {
+        if (!acc || typeof acc !== "object") continue;
+        const ts = Number(acc.updatedAtMs) || 0;
+        if (ts >= latestTs) {
+          latestTs = ts;
+          latest = acc;
+        }
+      }
+      if (!latest) return null;
+
+      const groups = Array.isArray(latest.groups) ? latest.groups : [];
+      const findBucket = (groupKey: string, windowKind: string) => {
+        const g = groups.find(
+          (entry) =>
+            entry &&
+            typeof entry === "object" &&
+            (entry as Record<string, unknown>).key === groupKey
+        ) as Record<string, unknown> | undefined;
+        if (!g || !Array.isArray(g.buckets)) return undefined;
+        return g.buckets.find(
+          (b) =>
+            b &&
+            typeof b === "object" &&
+            (b as Record<string, unknown>).windowKind === windowKind
+        ) as Record<string, unknown> | undefined;
+      };
+
+      const g5h = findBucket("gemini", "5h");
+      const gWk = findBucket("gemini", "weekly");
+      const c5h = findBucket("claude", "5h");
+      const cWk = findBucket("claude", "weekly");
+
+      const numOrUndef = (v: unknown): number | undefined =>
+        typeof v === "number" && Number.isFinite(v) ? clampNumber(v) : undefined;
+
+      const gemini5hUsedPct = numOrUndef(g5h?.usedPct);
+      const gemini5hRemPct = numOrUndef(g5h?.remainingPct);
+      const gemini5hResetMs = numOrUndef(g5h?.resetMs);
+      const geminiWkUsedPct = numOrUndef(gWk?.usedPct);
+      const geminiWkRemPct = numOrUndef(gWk?.remainingPct);
+      const geminiWkResetMs = numOrUndef(gWk?.resetMs);
+
+      if (gemini5hUsedPct === undefined && geminiWkUsedPct === undefined) {
+        return null;
+      }
+
+      const rawPlan = typeof latest.planName === "string" ? latest.planName.trim() : "";
+      const safePlan = rawPlan && rawPlan.length <= 32 ? rawPlan : undefined;
+
+      return {
+        planName: safePlan,
+        updatedAtMs: latestTs > 0 ? latestTs : 0,
+        gemini5hUsedPct,
+        gemini5hRemPct,
+        gemini5hResetMs,
+        geminiWkUsedPct,
+        geminiWkRemPct,
+        geminiWkResetMs,
+        claude5hRemPct: numOrUndef(c5h?.remainingPct),
+        claudeWkRemPct: numOrUndef(cWk?.remainingPct),
+      };
+    } catch {
+      return null;
+    }
+  }
+
+  private applyLocalAntigravitySnapshot(items: QuotaItem[]): {
+    items: QuotaItem[];
+    changed: boolean;
+  } {
+    const snap = this.tryReadNekoQuotaSnapshot();
+    if (!snap) return { items, changed: false };
+
+    let changed = false;
+    const nextItems = items.map((item) => {
+      if (item.id !== "antigravity-quota") return item;
+
+      const g5hUsed = snap.gemini5hUsedPct ?? (snap.gemini5hRemPct !== undefined ? clampNumber(100 - snap.gemini5hRemPct) : item.used);
+      const g5hRem = snap.gemini5hRemPct ?? clampNumber(100 - g5hUsed);
+      const gWkUsed = snap.geminiWkUsedPct ?? (snap.geminiWkRemPct !== undefined ? clampNumber(100 - snap.geminiWkRemPct) : item.secondaryWindow?.used ?? 0);
+      const gWkRem = snap.geminiWkRemPct ?? clampNumber(100 - gWkUsed);
+
+      const nextResetAt =
+        snap.gemini5hResetMs && snap.gemini5hResetMs > 0
+          ? new Date(snap.gemini5hResetMs).toISOString()
+          : item.nextResetAt;
+      const nextWkResetAt =
+        snap.geminiWkResetMs && snap.geminiWkResetMs > 0
+          ? new Date(snap.geminiWkResetMs).toISOString()
+          : item.secondaryWindow?.nextResetAt;
+
+      const metaMetrics: QuotaMetaMetric[] = [
+        { label: "Gemini 5h 剩余", value: `${g5hRem}%` },
+        { label: "Gemini 每周剩余", value: `${gWkRem}%` },
+      ];
+      if (snap.claude5hRemPct !== undefined) {
+        metaMetrics.push({ label: "Claude/GPT 5h 剩余", value: `${snap.claude5hRemPct}%` });
+      }
+      if (snap.claudeWkRemPct !== undefined) {
+        metaMetrics.push({ label: "Claude/GPT 每周剩余", value: `${snap.claudeWkRemPct}%` });
+      }
+      if (snap.planName) {
+        metaMetrics.push({ label: "当前方案", value: snap.planName });
+      }
+
+      const nextSecondary = {
+        label: "每周滚动上限",
+        used: gWkUsed,
+        limit: 100,
+        unit: "%",
+        cycle: "weekly" as const,
+        nextResetAt: nextWkResetAt,
+      };
+
+      const nextStatusNote = `已自动读取本机 Antigravity 实时额度快照${
+        snap.planName ? `（${snap.planName}）` : ""
+      }：Gemini 5h 已用 ${g5hUsed}% · 每周已用 ${gWkUsed}%`;
+
+      const nextUpdatedAt =
+        snap.updatedAtMs > 0
+          ? new Date(snap.updatedAtMs).toISOString()
+          : new Date().toISOString();
+
+      const isSame =
+        item.source === "local_import" &&
+        item.synced === true &&
+        item.unit === "%" &&
+        item.used === g5hUsed &&
+        item.limit === 100 &&
+        item.nextResetAt === nextResetAt &&
+        item.statusNote === nextStatusNote &&
+        JSON.stringify(item.secondaryWindow ?? null) === JSON.stringify(nextSecondary) &&
+        JSON.stringify(item.metaMetrics ?? null) === JSON.stringify(metaMetrics);
+
+      if (isSame) return item;
+      changed = true;
+      return {
+        ...item,
+        source: "local_import" as const,
+        synced: true,
+        unit: "%",
+        used: g5hUsed,
+        limit: 100,
+        nextResetAt,
+        secondaryWindow: nextSecondary,
+        metaMetrics,
+        statusNote: nextStatusNote,
+        updatedAt: nextUpdatedAt,
+      };
+    });
+
+    return { items: nextItems, changed };
+  }
+
   public getDashboard(): DashboardPayload {
     const state = this.getRawState();
+    const localRes = this.applyLocalAntigravitySnapshot(state.items);
+    if (localRes.changed) {
+      this.persist({ ...state, items: localRes.items });
+    }
+    const activeState = localRes.changed ? this.state : state;
     const now = new Date();
 
-    const computedItems: ComputedQuotaItem[] = state.items.map((item) => {
+    const computedItems: ComputedQuotaItem[] = activeState.items.map((item) => {
       const targetIso =
         item.cycle === "fixed_expiry"
           ? item.expiresAt ?? item.nextResetAt
@@ -763,8 +1057,11 @@ export class QuotaStore {
       };
     });
 
+    const linkedRes = this.applySharedPoolLinkage(nextItems);
+    const finalItems = linkedRes.items;
+
     const triggerLabel = payload.trigger ? `（${payload.trigger}）` : "";
-    const totalBrowserSynced = nextItems.filter(
+    const totalBrowserSynced = finalItems.filter(
       (i) => i.source === "browser_sync" && i.synced
     ).length;
     const message =
@@ -774,7 +1071,7 @@ export class QuotaStore {
 
     this.persist({
       ...this.state,
-      items: nextItems,
+      items: finalItems,
       bridgeMeta: {
         lastBrowserSyncAt: nowIso,
         lastBrowserSyncMessage: message,

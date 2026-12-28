@@ -4,6 +4,21 @@
 
 ---
 
+## [v1.8.0] - 2026-12-28
+
+### 共享池联动、Antigravity 本机只读快照联动与「仅看实时同步」筛选
+
+1. **Gemini 共享额度池自动联动**（`Deep Research` & `图像与视频生成`）
+   - 在 `presets.ts` 与 `types.ts` 中新增 `syncCapability` 与 `sharedPoolParentId`（支持旧 `state.json` 启动自动无损回填）。
+   - 当 `gemini-web-flagship` 完成同步后，自动将 `gemini-deep-research` 与 `gemini-media-gen` 联动更新为同一套 `5h` / 每周 `%` 与重置时间，并显示「共享额度池」蓝色徽章。
+2. **Antigravity 本机额度只读快照联动**（可选、零隐私泄漏）
+   - 若本机存在 `gemini-neko-cockpit/account_quotas.json`（或通过 `QUOTA_HUB_NEKO_QUOTAS_PATH` 指定），按文件 `mtimeMs` 增量只读解析最新记录的 `Gemini` / `Claude/GPT` 百分比与重置时间，自动点亮 `antigravity-quota` 卡片；**严禁读取、存储或展示 `email` / `userName` 等 PII 字段**；未安装时静默回退为「客户端内查看」。
+3. **徽章精准区分与「仅看实时同步」筛选开关**
+   - 将 4 项无独立官方网页额度页的卡片（Android Studio / Google Photos / Chrome Auto browse / Google Workspace）标为中性灰蓝「无官方额度页」，不再与待同步项混淆。
+   - 顶部筛选栏新增记忆偏好的「仅看实时同步」开关，一键隐藏手动记账项，各分类计数同步联动。
+
+---
+
 ## [v1.7.2] - 2026-12-28
 
 ### Flow Music 改为直连 `/settings` 零点击精准同步

@@ -397,6 +397,17 @@ body,
   font-variant-numeric: tabular-nums;
 }
 
+.filter-actions {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.synced-toggle-btn {
+  white-space: nowrap;
+}
+
 .search-box {
   position: relative;
   min-width: 170px;
@@ -791,6 +802,11 @@ body,
   background: var(--bg-tertiary);
   padding: 4px 8px;
   border-radius: 6px;
+}
+
+.unsynced-hint.is-info {
+  color: var(--text-secondary);
+  border: 1px solid var(--border-primary);
 }
 
 .status-note-pill {

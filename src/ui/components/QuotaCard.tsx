@@ -61,7 +61,15 @@ export const QuotaCard: React.FC<QuotaCardProps> = ({
   );
   const [calValue, setCalValue] = useState<string>(String(item.remaining));
 
-  const sourceInfo = SOURCE_META[item.source];
+  const isSharedPoolSynced =
+    item.syncCapability === "shared_pool" && item.synced === true;
+  const sourceInfo = isSharedPoolSynced
+    ? { label: "共享额度池", className: "badge-blue" }
+    : SOURCE_META[item.source];
+  const isManualOnlyUnsynced =
+    item.synced === false && item.syncCapability === "manual_only";
+  const isLocalClientUnsynced =
+    item.synced === false && item.syncCapability === "local_client";
 
   const openCalibrate = () => {
     setCalMode("set_remaining");
@@ -86,7 +94,13 @@ export const QuotaCard: React.FC<QuotaCardProps> = ({
         </div>
         <div className="card-badges">
           <span className={`badge ${sourceInfo.className}`}>{sourceInfo.label}</span>
-          {item.synced === false && (
+          {item.synced === false && isManualOnlyUnsynced && (
+            <span className="badge badge-neutral">无官方额度页</span>
+          )}
+          {item.synced === false && isLocalClientUnsynced && (
+            <span className="badge badge-blue">客户端内查看</span>
+          )}
+          {item.synced === false && !isManualOnlyUnsynced && !isLocalClientUnsynced && (
             <span className="badge badge-warning">待同步</span>
           )}
           {item.alertLevel === "critical" && <span className="badge badge-danger">≥95% 耗尽预警</span>}
@@ -133,13 +147,25 @@ export const QuotaCard: React.FC<QuotaCardProps> = ({
           <span>{item.countdownLabel}</span>
           <span>
             {item.synced === false
-              ? "未同步"
+              ? isManualOnlyUnsynced
+                ? "手动追踪"
+                : isLocalClientUnsynced
+                  ? "客户端内查看"
+                  : "未同步"
               : `更新于 ${formatShortTime(item.updatedAt)}`}
           </span>
         </div>
         {item.synced === false && (
-          <div className="unsynced-hint">
-            尚未同步真实数据（使用浏览器扩展同步，或点击下方「校准」）
+          <div
+            className={`unsynced-hint${
+              isManualOnlyUnsynced || isLocalClientUnsynced ? " is-info" : ""
+            }`}
+          >
+            {isManualOnlyUnsynced
+              ? "Google 官方暂未开放独立网页额度页，支持手动记账或点击下方「校准」"
+              : isLocalClientUnsynced
+                ? "请在 Antigravity「设置 → 用量」查看实时额度，或点击下方「校准」"
+                : "尚未同步真实数据（使用浏览器扩展同步，或点击下方「校准」）"}
           </div>
         )}
         {item.statusNote && (

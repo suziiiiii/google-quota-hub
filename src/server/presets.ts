@@ -1,4 +1,35 @@
-import type { PlanTier, QuotaItem } from "../shared/types.js";
+import type { PlanTier, QuotaItem, SyncCapability } from "../shared/types.js";
+
+export const DEFAULT_SYNC_CAPABILITIES: Record<
+  string,
+  { syncCapability: SyncCapability; sharedPoolParentId?: string }
+> = {
+  "dev-program-credit": { syncCapability: "auto_web" },
+  "gcp-credits-billing": { syncCapability: "auto_web" },
+  "gemini-web-flagship": { syncCapability: "auto_web" },
+  "gemini-deep-research": {
+    syncCapability: "shared_pool",
+    sharedPoolParentId: "gemini-web-flagship",
+  },
+  "gemini-media-gen": {
+    syncCapability: "shared_pool",
+    sharedPoolParentId: "gemini-web-flagship",
+  },
+  "ai-studio-gemini-api": { syncCapability: "auto_web" },
+  "antigravity-quota": { syncCapability: "local_client" },
+  "google-colab-cu": { syncCapability: "auto_web" },
+  "jules-tasks": { syncCapability: "auto_web" },
+  "android-studio-gemini": { syncCapability: "manual_only" },
+  "flow-credits": { syncCapability: "auto_web" },
+  "flow-music-credits": { syncCapability: "auto_web" },
+  "extra-ai-credits": { syncCapability: "auto_web" },
+  "photos-ai-creation": { syncCapability: "manual_only" },
+  "gemini-notebook": { syncCapability: "auto_web" },
+  "chrome-auto-browse": { syncCapability: "manual_only" },
+  "workspace-gemini": { syncCapability: "manual_only" },
+  "google-one-storage": { syncCapability: "auto_web" },
+  "google-one-family-pool": { syncCapability: "auto_web" },
+};
 
 export function getMonthKey(date = new Date()): string {
   const y = date.getFullYear();
@@ -173,7 +204,7 @@ export function buildPresetItems(plan: PlanTier, now = new Date()): QuotaItem[] 
   const nowIso = now.toISOString();
   const monthKey = getMonthKey(now);
 
-  return [
+  const items: QuotaItem[] = [
     // 1. 赠金与云账单（Credits & Billing）
     {
       id: "dev-program-credit",
@@ -596,4 +627,9 @@ export function buildPresetItems(plan: PlanTier, now = new Date()): QuotaItem[] 
       updatedAt: nowIso,
     },
   ];
+
+  return items.map((item) => {
+    const cap = DEFAULT_SYNC_CAPABILITIES[item.id];
+    return cap ? { ...item, ...cap } : item;
+  });
 }
