@@ -1,6 +1,6 @@
 # Google 额度中心（Google Quota Hub）
 
-一个专为 **Google Antigravity** 打造的 MCP App 插件 + **Chrome / Firefox / Zen 同步扩展（`v1.8.0`）**，帮你在一个面板内统一追踪 **Google AI Pro / AI Ultra / Free** 会员全系权益与真实余额：
+一个专为 **Google Antigravity** 打造的 MCP App 插件 + **Chrome / Firefox / Zen 同步扩展（`v1.8.2`）**，帮你在一个面板内统一追踪 **Google AI Pro / AI Ultra / Free** 会员全系权益与真实余额：
 
 - **赠金与云账单**：Google Developer Program 每月 $10 Cloud 赠金（含本月领取状态与到期日）、GCP Free Credit / 通用赠金与预算
 - **Gemini & AI Studio**：Gemini 网页端会员状态、5 小时 + 每周双窗口追踪、AI Studio RPD / RPM / TPM 速率
@@ -103,7 +103,7 @@ npm run build
 
 ---
 
-## 六、防风控保护机制（`v1.8.0` 内置）
+## 六、防风控保护机制（`v1.8.2` 内置）
 
 为避免高频打开 Google 页面引发代理异常或账号风控，浏览器扩展内置 **5 层保护**：
 
@@ -136,7 +136,7 @@ npm run build
 
 ## 九、更新日志
 
-- **最新版本：`v1.8.0`（2026-12-28）**：实现 **15/19 项**实时同步/联动（补齐 Flow Music `/settings` 零点击直读与 GCP 中文「迎新赠金」解析）；新增 **Gemini 共享额度池联动**（Deep Research / 图像与视频生成）、可选 **Antigravity 本机只读快照联动**（零 PII 落盘）、状态徽章分级（「无官方额度页」/「客户端内查看」/「共享额度池」）与顶部 **「仅看实时同步」** 筛选开关。
+- **最新版本：`v1.8.2`（2026-12-28）**：将卡片升级为**单列扁平横向条状布局**（宽屏三栏横排、紧凑主/次进度条与可折叠「详情 ▾」抽屉，窄侧栏自适应堆叠），并按**重置/到期时间从近到远自动排序**；延续 `v1.8.0` 的 **15/19 项**实时同步/联动（Flow Music `/settings` 零点击直读、GCP 中文「迎新赠金」、Gemini 共享额度池联动、可选 Antigravity 本机只读快照与「仅看实时同步」筛选开关）。
 - 完整更新说明请查看：[CHANGELOG.md](CHANGELOG.md)。
 
 ---
