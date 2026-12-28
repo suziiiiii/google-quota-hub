@@ -464,18 +464,19 @@
 
     let hasGcpCredit = false;
 
-    // 1) /billing/<id>/credits 页面：精准匹配 GCP Free Credit（支持 USD 与日元等本地币种）
+    // 1) /billing/<id>/credits 页面：精准匹配 GCP 通用/迎新赠金（支持 USD 与日元等本地币种）
     const freeCreditRow = text.match(
       new RegExp(
-        `GCP\\s*Free\\s*Credit[\\s\\S]{0,60}?(?:可用|Available)\\s+(?:\\d+(?:\\.\\d+)?%\\s+)?(${CURRENCY_SYM})\\s*${NUM_PART}\\s+(${CURRENCY_SYM})\\s*${NUM_PART}`,
+        `(GCP\\s*Free\\s*Credit|迎新赠金|Welcome\\s*Credit|Free\\s*Trial(?:\\s*Credit)?|免费试用赠金|Starter\\s*Credit|促销赠金)[\\s\\S]{0,60}?(?:可用|Available)\\s+(?:\\d+(?:\\.\\d+)?%\\s+)?(${CURRENCY_SYM})\\s*${NUM_PART}\\s+(${CURRENCY_SYM})\\s*${NUM_PART}`,
         "i"
       )
     );
     if (freeCreditRow) {
-      const sym1 = freeCreditRow[1];
-      const rem = toNum(freeCreditRow[2]);
-      const sym2 = freeCreditRow[3];
-      const lim = toNum(freeCreditRow[4]);
+      const creditName = freeCreditRow[1].trim();
+      const sym1 = freeCreditRow[2];
+      const rem = toNum(freeCreditRow[3]);
+      const sym2 = freeCreditRow[4];
+      const lim = toNum(freeCreditRow[5]);
       if (rem !== null && lim !== null && lim > 0) {
         hasGcpCredit = true;
         if (isUsdCurrency(sym1) && isUsdCurrency(sym2)) {
@@ -483,7 +484,7 @@
             id: "gcp-credits-billing",
             remaining: rem,
             limit: lim,
-            statusNote: `已从 GCP 赠金页同步：GCP Free Credit 剩余 $${rem.toFixed(2)} / $${lim.toFixed(2)}`,
+            statusNote: `已从 GCP 赠金页同步：${creditName} 剩余 $${rem.toFixed(2)} / $${lim.toFixed(2)}`,
           });
         } else {
           const scaledUsd = scaleToUsdLimit(rem, lim, 300);
@@ -494,7 +495,7 @@
             ...(scaledUsd !== null ? { remaining: scaledUsd } : {}),
             limit: 300,
             metaMetrics: [{ label: "原币种赠金", value: `${localRemText} / ${localLimText}` }],
-            statusNote: `已从 GCP 赠金页同步：GCP Free Credit 剩余 ${localRemText} / ${localLimText}（折算 $${scaledUsd ?? 0}/$300）`,
+            statusNote: `已从 GCP 赠金页同步：${creditName} 剩余 ${localRemText} / ${localLimText}（折算 $${scaledUsd ?? 0}/$300）`,
           });
         }
       }
@@ -592,13 +593,84 @@
     return { items, discoveredBillingAccountId };
   }
 
+  function getOverlayText() {
+    if (!document.querySelectorAll) return "";
+    const parts = [];
+    const seen = new Set();
+    try {
+      const els = document.querySelectorAll(
+        '[role="menu"], [role="dialog"], [data-radix-popper-content-wrapper]'
+      );
+      for (let i = 0; i < els.length; i++) {
+        const el = els[i];
+        const t = `${el.innerText || el.textContent || ""}`.replace(/\s+/g, " ").trim();
+        if (t && !seen.has(t)) {
+          seen.add(t);
+          parts.push(t);
+        }
+      }
+    } catch {
+      // ignore selector error
+    }
+    return parts.join(" ");
+  }
+
+  function isElementVisible(el) {
+    if (!el) return false;
+    if (el.hidden || (el.hasAttribute && el.hasAttribute("hidden"))) return false;
+    try {
+      const style = window.getComputedStyle(el);
+      if (style && (style.display === "none" || style.visibility === "hidden" || style.opacity === "0")) {
+        return false;
+      }
+    } catch {
+      // ignore style check error
+    }
+    if (typeof el.getBoundingClientRect === "function") {
+      try {
+        const rect = el.getBoundingClientRect();
+        if (rect && rect.width <= 0 && rect.height <= 0) return false;
+      } catch {
+        // ignore rect error
+      }
+    }
+    return true;
+  }
+
+  function getControlLabel(el) {
+    if (!el) return "";
+    const aria = el.getAttribute?.("aria-label") || "";
+    const title = el.getAttribute?.("title") || "";
+    const txt = (el.textContent || "").replace(/\s+/g, " ").trim();
+    return `${aria} ${title} ${txt}`.trim();
+  }
+
+  function closeMenuSafely(btn) {
+    try {
+      if (btn && btn.getAttribute?.("aria-expanded") === "true" && typeof btn.click === "function") {
+        btn.click();
+      }
+    } catch {
+      // ignore click close error
+    }
+    try {
+      if (typeof KeyboardEvent === "function" && document.dispatchEvent) {
+        document.dispatchEvent(
+          new KeyboardEvent("keydown", { key: "Escape", code: "Escape", bubbles: true, cancelable: true })
+        );
+      }
+    } catch {
+      // ignore Escape dispatch error
+    }
+  }
+
   function getFlowHiddenCreditsText() {
     if (!document.body || typeof document.body.querySelectorAll !== "function") return "";
     const parts = [];
     const seen = new Set();
     try {
       const els = document.body.querySelectorAll(
-        'a[href*="flow_ai_credits_page"], [aria-label*="点数"], [aria-label*="credit" i]'
+        'a[href*="flow_ai_credits_page"], a[href*="credits" i], [aria-label*="点数"], [aria-label*="credit" i]'
       );
       for (let i = 0; i < els.length; i++) {
         const el = els[i];
@@ -613,13 +685,13 @@
     } catch {
       // ignore selector error
     }
+    const overlay = getOverlayText();
+    if (overlay && !seen.has(overlay)) parts.push(overlay);
     return parts.join(" ");
   }
 
-  function extractFlow(text) {
+  function parseFlowCredits(combined) {
     const items = [];
-    const combined = `${text}\n${getQuotaAriaText()}\n${getFlowHiddenCreditsText()}`;
-    const isLoading = /正\s*在\s*加\s*载|Loading\.\.\./i.test(text);
     const musicMatch =
       combined.match(/(?:flow\s*music|music\s*credits?|音乐积分)[\s\S]{0,25}?(\d+(?:,\d{3})*)\s*(?:credits?|积分)/i) ||
       combined.match(/(\d+(?:,\d{3})*)\s*(?:music\s*credits?|音乐积分)/i);
@@ -659,47 +731,211 @@
         });
       }
     }
+    return items;
+  }
 
-    if (
-      items.length === 0 &&
-      /Google\s*Flow|Flow\s*Music|新建项目|New\s*project|Google\s*One\s*会员/i.test(combined)
-    ) {
-      items.push({
-        id: "flow-credits",
-        statusNote: "已确认 Google Flow 在线（当前首页未展示积分数，打开项目积分面板时自动同步）",
-      });
+  function findFlowPanelTriggers() {
+    if (!document.querySelectorAll) return [];
+    const FLOW_EXCLUDE_RE = /download|下载|upgrade|升级|delete|删除|sign\s*out|退出|log\s*out|new|新建|close|关闭|try|watch|explore|grant/i;
+    const accountButtons = [];
+    const moreButtons = [];
+    const seen = new Set();
+    const winW = (typeof window !== "undefined" && window.innerWidth) || 1024;
+    const els = document.querySelectorAll('button, [role="button"]');
+    for (let i = 0; i < els.length; i++) {
+      const el = els[i];
+      if (!el || seen.has(el) || !isElementVisible(el)) continue;
+      if (typeof el.click !== "function") continue;
+      const label = getControlLabel(el);
+      if (FLOW_EXCLUDE_RE.test(label)) continue;
+      let rect = null;
+      try {
+        rect = typeof el.getBoundingClientRect === "function" ? el.getBoundingClientRect() : null;
+      } catch {
+        rect = null;
+      }
+      if (rect && rect.top >= 120) continue;
+
+      const ariaTitle = `${el.getAttribute?.("aria-label") || ""} ${el.getAttribute?.("title") || ""}`.trim();
+      const hasAvatarImg = Boolean(
+        el.querySelector &&
+          el.querySelector('img[src*="googleusercontent.com"], img[alt*="avatar" i], img[alt*="头像"], img[alt*="profile" i]')
+      );
+      const hasAnyImg = Boolean(el.querySelector && el.querySelector("img"));
+      const isTopRightAvatar = Boolean(rect && rect.top < 120 && rect.right > winW - 180 && hasAnyImg);
+
+      if (
+        /Google\s*(?:账号|账户|Account)|账号|账户|个人资料|Account|Profile/i.test(ariaTitle) ||
+        hasAvatarImg ||
+        isTopRightAvatar
+      ) {
+        seen.add(el);
+        accountButtons.push(el);
+        continue;
+      }
+
+      if (
+        /more_vert/i.test(label) ||
+        /more|更多|菜单|menu/i.test(ariaTitle)
+      ) {
+        seen.add(el);
+        moreButtons.push(el);
+      }
+    }
+    return [...accountButtons, ...moreButtons];
+  }
+
+  async function extractFlow(text, allowInteract = false, isFinalAttempt = true) {
+    let combined = `${text}\n${getQuotaAriaText()}\n${getFlowHiddenCreditsText()}`;
+    const isLoading = /正\s*在\s*加\s*载|Loading\.\.\./i.test(text);
+    let items = parseFlowCredits(combined);
+    let hasFlowPoints = items.some((i) => i.id === "flow-credits" && typeof i.remaining === "number");
+    let debugNote = "";
+
+    if (!hasFlowPoints && allowInteract) {
+      const triggers = findFlowPanelTriggers();
+      if (triggers.length === 0) {
+        debugNote = "[flowBtn=none]";
+      } else {
+        for (let tIdx = 0; tIdx < triggers.length; tIdx++) {
+          const btn = triggers[tIdx];
+          try {
+            btn.click();
+            for (let poll = 0; poll < 6; poll++) {
+              await sleep(250);
+              combined = `${getPageText()}\n${getQuotaAriaText()}\n${getFlowHiddenCreditsText()}`;
+              const polled = parseFlowCredits(combined);
+              if (polled.some((i) => i.id === "flow-credits" && typeof i.remaining === "number")) {
+                items = polled;
+                hasFlowPoints = true;
+                break;
+              }
+              if (polled.length > items.length) {
+                items = polled;
+              }
+            }
+          } catch {
+            // ignore click/poll error
+          } finally {
+            closeMenuSafely(btn);
+          }
+          if (hasFlowPoints) break;
+        }
+        if (!hasFlowPoints) {
+          debugNote = `[flowBtn=tried:${triggers.length}]`;
+        }
+      }
+    }
+
+    if (!hasFlowPoints) {
+      if (allowInteract && !isFinalAttempt) {
+        return {
+          items: [],
+          loading: true,
+          debugNote,
+        };
+      }
+      if (
+        items.length === 0 &&
+        /Google\s*Flow|Flow\s*Music|新建项目|New\s*project|我们来创作|Google\s*One\s*会员/i.test(combined)
+      ) {
+        items.push({
+          id: "flow-credits",
+          statusNote: "已确认 Google Flow 在线（当前首页未展示积分数，打开项目积分面板时自动同步）",
+        });
+      }
     }
 
     return {
       items,
-      loading: isLoading && !items.some((i) => typeof i.remaining === "number"),
+      loading: isLoading && !hasFlowPoints,
+      debugNote,
     };
   }
 
+  function findFlowMusicMenuButton() {
+    if (!document.querySelector && !document.querySelectorAll) return null;
+    const FM_EXCLUDE_RE = /grant\s*access|授权|edit\s*profile|编辑|share|分享|play|播放|pause|暂停|sign\s*out|退出|log\s*out|upgrade|升级|delete|删除|subscribe|订阅/i;
+
+    const exact = document.querySelector?.('button[aria-label="Settings menu"]');
+    if (exact && typeof exact.click === "function" && isElementVisible(exact) && !FM_EXCLUDE_RE.test(getControlLabel(exact))) {
+      return exact;
+    }
+
+    const els = document.querySelectorAll ? document.querySelectorAll('button, [role="button"]') : [];
+    for (let i = 0; i < els.length; i++) {
+      const el = els[i];
+      if (!el || typeof el.click !== "function" || !isElementVisible(el)) continue;
+      const label = getControlLabel(el);
+      if (FM_EXCLUDE_RE.test(label)) continue;
+      if (/settings|设置|偏好|preferences|account\s*menu|账号菜单|个人菜单|菜单/i.test(label)) {
+        return el;
+      }
+    }
+
+    // 结构兜底：左侧导航栏底部包含 <svg>/<img> 的小按钮，优先最靠底部
+    const winH = (typeof window !== "undefined" && window.innerHeight) || 720;
+    let bestBtn = null;
+    let bestBottom = -1;
+    for (let i = 0; i < els.length; i++) {
+      const el = els[i];
+      if (!el || typeof el.click !== "function" || !isElementVisible(el)) continue;
+      if (el.tagName && el.tagName !== "BUTTON") continue;
+      const label = getControlLabel(el);
+      if (FM_EXCLUDE_RE.test(label)) continue;
+      const hasGraphic = Boolean(el.querySelector && el.querySelector("svg, img"));
+      if (!hasGraphic) continue;
+      let rect = null;
+      try {
+        rect = typeof el.getBoundingClientRect === "function" ? el.getBoundingClientRect() : null;
+      } catch {
+        rect = null;
+      }
+      if (
+        rect &&
+        rect.left < 280 &&
+        rect.bottom > winH - 180 &&
+        rect.width > 0 &&
+        rect.width < 220
+      ) {
+        if (rect.bottom > bestBottom) {
+          bestBottom = rect.bottom;
+          bestBtn = el;
+        }
+      }
+    }
+    return bestBtn;
+  }
+
   async function extractFlowMusic(text, allowInteract) {
-    let workingText = String(text || "");
+    let workingText = `${String(text || "")}\n${getOverlayText()}`;
     const findCredits = (src) =>
-      src.match(/(\d+(?:,\d{3})*)\s*credits?\b/i) ||
-      src.match(/(\d+(?:,\d{3})*)\s*(?:积分|点数)/i);
+      src.match(/(\d+(?:,\d{3})*)\s*(?:credits?\b|积分|点数)/i) ||
+      src.match(/(?:credits?|积分|点数)\s*[:：]?\s*(\d+(?:,\d{3})*)/i);
 
     let match = findCredits(workingText);
-    let toggledMenu = null;
+    let debugNote = "";
 
-    if (!match && allowInteract && document.querySelector) {
-      const btn = document.querySelector('button[aria-label="Settings menu"]');
-      if (btn && typeof btn.click === "function") {
-        toggledMenu = btn;
+    if (!match && allowInteract) {
+      const btn = findFlowMusicMenuButton();
+      if (!btn) {
+        debugNote = "[menuBtn=none]";
+      } else {
         try {
           btn.click();
-          await sleep(350);
-          workingText = `${getPageText()}\n${getQuotaAriaText()}`;
-          match = findCredits(workingText);
-        } finally {
-          try {
-            toggledMenu.click();
-          } catch {
-            // ignore close error
+          for (let poll = 0; poll < 7; poll++) {
+            await sleep(250);
+            workingText = `${getPageText()}\n${getQuotaAriaText()}\n${getOverlayText()}`;
+            match = findCredits(workingText);
+            if (match) break;
           }
+        } catch {
+          // ignore click/poll error
+        } finally {
+          closeMenuSafely(btn);
+        }
+        if (!match) {
+          debugNote = "[menuBtn=found]";
         }
       }
     }
@@ -721,11 +957,12 @@
             },
           ],
           loading: false,
+          debugNote: "",
         };
       }
     }
 
-    return { items: [], loading: false };
+    return { items: [], loading: false, debugNote };
   }
 
   function extractAiStudio(text) {
@@ -1294,11 +1531,11 @@
     return text.replace(/\s+/g, " ").trim().slice(0, 600);
   }
 
-  async function extractForCurrentPage({ allowInteract = false } = {}) {
+  async function extractForCurrentPage({ allowInteract = false, isFinalAttempt = true } = {}) {
     const visibleText = ((document.body && document.body.innerText) || "").trim();
     const text = getPageText();
     const gate = detectGate(visibleText, text);
-    const snippet = buildSnippet(text);
+    let snippet = buildSnippet(text);
     if (gate) {
       return {
         skipped: true,
@@ -1314,6 +1551,7 @@
     let items = [];
     let discoveredBillingAccountId;
     let loading = false;
+    let debugNote = "";
 
     if (host === "one.google.com") items = extractGoogleOne(text);
     else if (host === "colab.research.google.com") items = extractColab(text);
@@ -1329,14 +1567,16 @@
       const fmRes = await extractFlowMusic(text, allowInteract);
       items = fmRes.items;
       loading = fmRes.loading;
+      debugNote = fmRes.debugNote || "";
     } else if (
       host === "flow.google.com" ||
       host === "labs.google" ||
       host.endsWith(".labs.google")
     ) {
-      const flowRes = extractFlow(text);
+      const flowRes = await extractFlow(text, allowInteract, isFinalAttempt);
       items = flowRes.items;
       loading = flowRes.loading;
+      debugNote = flowRes.debugNote || "";
     } else if (host === "gemini.google.com") {
       items = extractGeminiWeb(text);
     } else if (host === "notebook.google.com" || host === "notebooklm.google.com") {
@@ -1345,6 +1585,13 @@
       loading = nbRes.loading;
     } else if (host === "jules.google" || host === "jules.google.com") {
       items = extractJules(text);
+    }
+
+    if (debugNote) {
+      const suffix = ` ${debugNote}`;
+      snippet = snippet.length + suffix.length <= 600
+        ? `${snippet}${suffix}`
+        : `${snippet.slice(0, Math.max(0, 600 - suffix.length))}${suffix}`;
     }
 
     return {
@@ -1360,7 +1607,8 @@
 
   chrome.runtime.onMessage.addListener((msg, _sender, sendResponse) => {
     if (msg && msg.type === "EXTRACT_QUOTA") {
-      extractForCurrentPage({ allowInteract: true })
+      const isFinalAttempt = msg.isFinalAttempt === undefined ? true : Boolean(msg.isFinalAttempt);
+      extractForCurrentPage({ allowInteract: true, isFinalAttempt })
         .then((res) => sendResponse(res))
         .catch((err) => {
           sendResponse({

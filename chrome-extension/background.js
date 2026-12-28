@@ -331,8 +331,9 @@ async function collectSiteInBackground(site, cfg) {
         // tab may be closing
       }
 
+      const isFinalAttempt = attempt === maxAttempts - 1;
       try {
-        lastResponse = await api.tabs.sendMessage(tab.id, { type: "EXTRACT_QUOTA" });
+        lastResponse = await api.tabs.sendMessage(tab.id, { type: "EXTRACT_QUOTA", isFinalAttempt });
       } catch (sendErr) {
         const msg = sendErr instanceof Error ? sendErr.message : String(sendErr);
         if (msg.includes("Receiving end does not exist")) {
@@ -342,7 +343,7 @@ async function collectSiteInBackground(site, cfg) {
               files: ["content.js"],
             });
             await sleep(400);
-            lastResponse = await api.tabs.sendMessage(tab.id, { type: "EXTRACT_QUOTA" });
+            lastResponse = await api.tabs.sendMessage(tab.id, { type: "EXTRACT_QUOTA", isFinalAttempt });
           } catch {
             lastResponse = null;
           }
@@ -489,6 +490,34 @@ async function collectSiteInBackground(site, cfg) {
   }
 }
 
+function mergeSyncedItems(map, items) {
+  if (!Array.isArray(items)) return;
+  for (const next of items) {
+    if (!next || !next.id) continue;
+    const prev = map.get(next.id);
+    if (!prev) {
+      map.set(next.id, { ...next });
+      continue;
+    }
+    const prevHasNum = typeof prev.remaining === "number" || typeof prev.used === "number";
+    const nextHasNum = typeof next.remaining === "number" || typeof next.used === "number";
+    const merged = { ...prev, ...next };
+    // 避免不含数值的兜底项覆盖已采到的真实 remaining / used / statusNote
+    if (prevHasNum && !nextHasNum) {
+      if (typeof prev.remaining === "number") merged.remaining = prev.remaining;
+      if (typeof prev.used === "number") merged.used = prev.used;
+      if (typeof prev.limit === "number") merged.limit = prev.limit;
+      if (prev.statusNote) merged.statusNote = prev.statusNote;
+    }
+    const prevMetaLen = Array.isArray(prev.metaMetrics) ? prev.metaMetrics.length : 0;
+    const nextMetaLen = Array.isArray(next.metaMetrics) ? next.metaMetrics.length : 0;
+    if (prevMetaLen > 0 && nextMetaLen === 0) {
+      merged.metaMetrics = prev.metaMetrics;
+    }
+    map.set(next.id, merged);
+  }
+}
+
 async function runFullBackgroundSync(triggerLabel = "自动联动", isManual = false) {
   if (isSyncRunning) {
     return { ok: false, message: "正在执行同步任务，请稍候..." };
@@ -513,6 +542,7 @@ async function runFullBackgroundSync(triggerLabel = "自动联动", isManual = f
   const activeSites = SITES.filter((s) => cfg.enabledSites[s.key]);
   const total = activeSites.length;
   const logs = [];
+  const mergedItemsById = new Map();
   let totalSyncedCount = 0;
   let breakerTriggered = false;
 
@@ -542,10 +572,7 @@ async function runFullBackgroundSync(triggerLabel = "自动联动", isManual = f
       });
 
       if (res.items.length > 0) {
-        const postRes = await postSync(cfg.port, cfg.token, triggerLabel, res.items);
-        if (postRes.ok) {
-          totalSyncedCount += postRes.updatedIds?.length ?? res.items.length;
-        }
+        mergeSyncedItems(mergedItemsById, res.items);
       }
 
       await api.storage.local.set({
@@ -571,6 +598,18 @@ async function runFullBackgroundSync(triggerLabel = "自动联动", isManual = f
       if (idx < activeSites.length - 1) {
         const jitterMs = 2500 + Math.floor(Math.random() * 2000);
         await sleep(jitterMs);
+      }
+    }
+
+    if (mergedItemsById.size > 0) {
+      const postRes = await postSync(
+        cfg.port,
+        cfg.token,
+        triggerLabel,
+        Array.from(mergedItemsById.values())
+      );
+      if (postRes.ok) {
+        totalSyncedCount = postRes.updatedIds?.length ?? mergedItemsById.size;
       }
     }
 
