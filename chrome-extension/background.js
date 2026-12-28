@@ -24,6 +24,18 @@ const SITES = [
     defaultEnabled: true,
   },
   {
+    key: "google_one_ai_activity",
+    label: "Google One 补充 AI 点数",
+    url: "https://one.google.com/ai/activity",
+    defaultEnabled: true,
+  },
+  {
+    key: "aistudio_api",
+    label: "Google AI Studio 速率与用量",
+    url: "https://aistudio.google.com/rate-limit",
+    defaultEnabled: true,
+  },
+  {
     key: "colab",
     label: "Google Colab 算力单元 (CU)",
     url: "https://colab.research.google.com/signup",
@@ -43,8 +55,14 @@ const SITES = [
   },
   {
     key: "flow",
-    label: "Google Flow / Flow Music 积分",
+    label: "Google Flow 精确点数",
     url: "https://flow.google.com/",
+    defaultEnabled: true,
+  },
+  {
+    key: "flow_music",
+    label: "Flow Music 音乐积分",
+    url: "https://www.flowmusic.app/profile",
     defaultEnabled: true,
   },
   {
@@ -55,9 +73,9 @@ const SITES = [
   },
   {
     key: "notebooklm",
-    label: "NotebookLM",
+    label: "Gemini Notebook 用量限额",
     url: "https://notebook.google.com/",
-    defaultEnabled: false,
+    defaultEnabled: true,
   },
   {
     key: "jules",
@@ -290,19 +308,11 @@ async function collectSiteInBackground(site, cfg) {
 
     await waitForTabLoad(tab.id, 12000);
 
-    const maxAttempts =
-      site.key === "gcp_billing"
-        ? 5
-        : site.key === "flow" || site.key === "gemini_web"
-          ? 4
-          : 3;
+    const slowSites = new Set(["flow", "flow_music", "gemini_web", "aistudio_api", "notebooklm"]);
+    const maxAttempts = site.key === "gcp_billing" ? 5 : slowSites.has(site.key) ? 4 : 3;
     let lastResponse = null;
     for (let attempt = 0; attempt < maxAttempts; attempt++) {
-      await sleep(
-        site.key === "flow" || site.key === "gcp_billing" || site.key === "gemini_web"
-          ? 2500
-          : 2000
-      );
+      await sleep(site.key === "gcp_billing" || slowSites.has(site.key) ? 2500 : 2000);
       try {
         const currentTab = await api.tabs.get(tab.id);
         if (currentTab?.url) {

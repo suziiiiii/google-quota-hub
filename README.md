@@ -1,6 +1,6 @@
 # Google 额度中心（Google Quota Hub）
 
-一个专为 **Google Antigravity** 打造的 MCP App 插件 + **Chrome / Firefox / Zen 同步扩展（`v1.6.0`）**，帮你在一个面板内统一追踪 **Google AI Pro / AI Ultra / Free** 会员全系权益与真实余额：
+一个专为 **Google Antigravity** 打造的 MCP App 插件 + **Chrome / Firefox / Zen 同步扩展（`v1.7.0`）**，帮你在一个面板内统一追踪 **Google AI Pro / AI Ultra / Free** 会员全系权益与真实余额：
 
 - **赠金与云账单**：Google Developer Program 每月 $10 Cloud 赠金（含本月领取状态与到期日）、GCP Free Credit / 通用赠金与预算
 - **Gemini & AI Studio**：Gemini 网页端会员状态、5 小时 + 每周双窗口追踪、AI Studio RPD / RPM / TPM 速率
@@ -16,7 +16,7 @@
 
 | 同步方式 | 涵盖项目 | 说明 |
 | --- | --- | --- |
-| **浏览器扩展自动采集** (`browser_sync`) | Google One 存储 & 方案、Colab CU、Developer Program $10 赠金、GCP 赠金页、Google Flow / Flow Music、Gemini 网页端、NotebookLM、Jules | 利用你在浏览器中已登录的 Google 会话，本地回环推送至 `127.0.0.1:47921` |
+| **浏览器扩展自动采集** (`browser_sync`) | Google One 存储/方案/补充 AI 点数、AI Studio 速率限制（RPM/TPM/RPD）、Colab CU、Developer Program $10 赠金、GCP 赠金页、Google Flow 点数、Flow Music 积分、Gemini 网页端双窗口用量、Gemini Notebook 双窗口用量、Jules | 利用你在浏览器中已登录的 Google 会话，本地回环推送至 `127.0.0.1:47921` |
 | **GCP 官方 API 同步** (`api_sync`，可选) | Google AI Studio 今日 RPD / RPM、GCP 月度预算 | 需本机配置 GCP Project ID 与 `gcloud auth application-default login` |
 | **手动追踪 / 快速导入** (`manual` / `local_import`) | Gemini Deep Research、Gemini 图像/视频、Android Studio、Chrome Auto browse、Workspace Gemini、Photos AI、Antigravity | Google 官方未在网页提供剩余次数查询，支持面板内 `+`/`-`/`校准` 或粘贴文本导入 |
 
@@ -101,7 +101,7 @@ npm run build
 
 ---
 
-## 六、防风控保护机制（`v1.6.0` 内置）
+## 六、防风控保护机制（`v1.7.0` 内置）
 
 为避免高频打开 Google 页面引发代理异常或账号风控，浏览器扩展内置 **5 层保护**：
 
@@ -134,7 +134,7 @@ npm run build
 
 ## 九、更新日志
 
-- **最新版本：`v1.6.0`（2026-12-28）**：支持从 `gemini.google.com/usage` 自动同步 **Gemini 网页端真实双窗口用量百分比（当前用量 / 每周限额）与精确重置时间**，并补齐白屏/加载中防误判保护；同时包含 PR #2 贡献的 `pnpm` 安装与 Firefox / Zen 浏览器支持。
+- **最新版本：`v1.7.0`（2026-12-28）**：新增自动同步 **Google AI Studio 速率限制/结算/用量**、**Google One 补充 AI 点数**、**Google Flow 隐藏面板精确点数**、**Flow Music 精确积分**、**Gemini Notebook 双窗口用量 % 与重置时间**，共 **12/19 项**官方真实数据自动采集。
 - 完整更新说明请查看：[CHANGELOG.md](CHANGELOG.md)。
 
 ---

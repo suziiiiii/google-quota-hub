@@ -15,6 +15,20 @@
     return Number.isFinite(num) ? Math.round(num * 100) / 100 : null;
   }
 
+  function sleep(ms) {
+    return new Promise((resolve) => setTimeout(resolve, ms));
+  }
+
+  function parseCompactNum(raw) {
+    const s = String(raw || "").replace(/,/g, "").trim().toUpperCase();
+    const m = s.match(/^(\d+(?:\.\d+)?)([KMB])?$/);
+    if (!m) return null;
+    const base = Number(m[1]);
+    if (!Number.isFinite(base)) return null;
+    const mult = m[2] === "B" ? 1e9 : m[2] === "M" ? 1e6 : m[2] === "K" ? 1e3 : 1;
+    return Math.round(base * mult * 100) / 100;
+  }
+
   const CURRENCY_SYM = "(?:US\\$|CA\\$|AU\\$|HK\\$|NT\\$|S\\$|JP¥|CN¥|RMB|USD|EUR|GBP|JPY|¥|￥|\\$|€|£|₩)";
   const NUM_PART = "(\\d+(?:,\\d{3})*(?:\\.\\d+)?)";
 
@@ -237,6 +251,39 @@
           });
         }
       }
+    }
+
+    // 在 one.google.com/ai/activity 页面精准提取「AI 点数」余额
+    if (
+      location.pathname.startsWith("/ai/activity") ||
+      /AI\s*点数活动记录|AI\s*credits\s*activity/i.test(text)
+    ) {
+      const activityMatch = text.match(/AI\s*(?:点数|积分|credits?)\s+(\d+(?:,\d{3})*)(?!\s*周岁)/i);
+      if (activityMatch) {
+        const rem = toNum(activityMatch[1]);
+        if (rem !== null) {
+          const existingIdx = items.findIndex((i) => i.id === "extra-ai-credits");
+          const item =
+            rem === 0
+              ? {
+                  id: "extra-ai-credits",
+                  used: 0,
+                  limit: 0,
+                  metaMetrics: [{ label: "当前余额", value: "0 点" }],
+                  statusNote: "已从 Google One AI 点数页同步：当前剩余 0 点（未加购额外点数）",
+                }
+              : {
+                  id: "extra-ai-credits",
+                  remaining: rem,
+                  limit: Math.max(rem, 1000),
+                  metaMetrics: [{ label: "当前余额", value: `${rem.toLocaleString("en-US")} 点` }],
+                  statusNote: `已从 Google One AI 点数页同步：当前剩余 ${rem.toLocaleString("en-US")} 点`,
+                };
+          if (existingIdx >= 0) items[existingIdx] = item;
+          else items.push(item);
+        }
+      }
+      return items;
     }
 
     // 在 one.google.com/ai 页面上识别当前会员方案标识（如 Google AI Pro (5 TB)）
@@ -545,9 +592,33 @@
     return { items, discoveredBillingAccountId };
   }
 
+  function getFlowHiddenCreditsText() {
+    if (!document.body || typeof document.body.querySelectorAll !== "function") return "";
+    const parts = [];
+    const seen = new Set();
+    try {
+      const els = document.body.querySelectorAll(
+        'a[href*="flow_ai_credits_page"], [aria-label*="点数"], [aria-label*="credit" i]'
+      );
+      for (let i = 0; i < els.length; i++) {
+        const el = els[i];
+        const t = `${el.textContent || ""} ${el.getAttribute?.("aria-label") || ""}`
+          .replace(/\s+/g, " ")
+          .trim();
+        if (t && !seen.has(t)) {
+          seen.add(t);
+          parts.push(t);
+        }
+      }
+    } catch {
+      // ignore selector error
+    }
+    return parts.join(" ");
+  }
+
   function extractFlow(text) {
     const items = [];
-    const combined = `${text}\n${getQuotaAriaText()}`;
+    const combined = `${text}\n${getQuotaAriaText()}\n${getFlowHiddenCreditsText()}`;
     const isLoading = /正\s*在\s*加\s*载|Loading\.\.\./i.test(text);
     const musicMatch =
       combined.match(/(?:flow\s*music|music\s*credits?|音乐积分)[\s\S]{0,25}?(\d+(?:,\d{3})*)\s*(?:credits?|积分)/i) ||
@@ -558,21 +629,33 @@
         items.push({
           id: "flow-music-credits",
           remaining: rem,
-          statusNote: "已从 Google Flow 页面同步音乐积分",
+          limit: Math.max(10000, rem),
+          statusNote: `已从 Google Flow 页面同步音乐积分：剩余 ${rem.toLocaleString("en-US")} Credits`,
         });
       }
     }
 
+    const flowZhMatch = combined.match(
+      /(\d+(?:,\d{3})*)\s*(?:个\s*)?(?:Google\s*Flow\s*点数|Flow\s*点数|AI\s*点数)/i
+    );
     const flowMatch =
-      combined.match(/(?:flow\s*credits?|ai\s*credits?|ai\s*积分|credits?\s*remaining|remaining\s*credits?|可用积分|剩余积分)[\s\S]{0,20}?(\d+(?:,\d{3})*)/i) ||
-      combined.match(/(\d+(?:,\d{3})*)\s*(?:flow\s*credits?|ai\s*credits?|ai\s*积分|credits?)/i);
+      flowZhMatch ||
+      combined.match(
+        /(?:flow\s*credits?|google\s*flow\s*credits?|ai\s*credits?|ai\s*积分|credits?\s*remaining|remaining\s*credits?|可用积分|剩余积分)[\s\S]{0,20}?(\d+(?:,\d{3})*)/i
+      ) ||
+      combined.match(
+        /(\d+(?:,\d{3})*)\s*(?:google\s*flow\s*credits?|flow\s*credits?|ai\s*credits?|ai\s*积分|credits?)/i
+      );
     if (flowMatch) {
       const rem = toNum(flowMatch[1]);
       if (rem !== null) {
+        const formatted = rem.toLocaleString("en-US");
         items.push({
           id: "flow-credits",
           remaining: rem,
-          statusNote: "已从 Google Flow 页面同步创意积分",
+          limit: Math.max(1000, rem),
+          metaMetrics: [{ label: "剩余点数", value: `${formatted} 点` }],
+          statusNote: `已从 Google Flow 同步真实余额：剩余 ${formatted} 点数`,
         });
       }
     }
@@ -591,6 +674,202 @@
       items,
       loading: isLoading && !items.some((i) => typeof i.remaining === "number"),
     };
+  }
+
+  async function extractFlowMusic(text, allowInteract) {
+    let workingText = String(text || "");
+    const findCredits = (src) =>
+      src.match(/(\d+(?:,\d{3})*)\s*credits?\b/i) ||
+      src.match(/(\d+(?:,\d{3})*)\s*(?:积分|点数)/i);
+
+    let match = findCredits(workingText);
+    let toggledMenu = null;
+
+    if (!match && allowInteract && document.querySelector) {
+      const btn = document.querySelector('button[aria-label="Settings menu"]');
+      if (btn && typeof btn.click === "function") {
+        toggledMenu = btn;
+        try {
+          btn.click();
+          await sleep(350);
+          workingText = `${getPageText()}\n${getQuotaAriaText()}`;
+          match = findCredits(workingText);
+        } finally {
+          try {
+            toggledMenu.click();
+          } catch {
+            // ignore close error
+          }
+        }
+      }
+    }
+
+    if (match) {
+      const rem = toNum(match[1]);
+      if (rem !== null) {
+        const tierMatch = workingText.match(/\b(PLUS|PRO|ULTRA|FREE)\b/);
+        const tier = tierMatch ? tierMatch[1] : "";
+        const formatted = rem.toLocaleString("en-US");
+        return {
+          items: [
+            {
+              id: "flow-music-credits",
+              remaining: rem,
+              limit: Math.max(10000, rem),
+              ...(tier ? { metaMetrics: [{ label: "方案", value: tier }] } : {}),
+              statusNote: `已从 Flow Music 同步真实余额：剩余 ${formatted} Credits${tier ? `（${tier}）` : ""}`,
+            },
+          ],
+          loading: false,
+        };
+      }
+    }
+
+    return { items: [], loading: false };
+  }
+
+  function extractAiStudio(text) {
+    const trimmed = String(text || "").trim();
+    if (
+      trimmed.length < 20 ||
+      !/Gemini\s*API|速率限制|Rate\s*Limit|结算|Billing|总请求次数|总输入\s*token/i.test(trimmed)
+    ) {
+      return [];
+    }
+
+    const tierMatch =
+      trimmed.match(/第\s*(\d+)\s*层级/) ||
+      trimmed.match(/Tier\s*(\d+)/i) ||
+      trimmed.match(/付费\s*(\d+)/);
+    const tierLabel = tierMatch
+      ? `Tier ${tierMatch[1]}`
+      : /\bFree\b|免费层级/i.test(trimmed)
+        ? "Free Tier"
+        : "API";
+
+    // 1) /rate-limit 速率限制页面
+    if (
+      location.pathname.startsWith("/rate-limit") ||
+      /Gemini\s*API\s*速率限制|速率限制\s*[\(（]按模型[\)）]/i.test(trimmed)
+    ) {
+      const models = [];
+      const rowRegex =
+        /(Gemini\s+[A-Za-z0-9.\s]+?)\s+(?:文本输出模型|搜索接地|图像输出模型|音频模型|Text-out\s+models?|Search\s+grounding|Image-out\s+models?|[^\s]{2,12})\s+(?:(\d+(?:\.\d+)?[KMB]?)\s*\/\s*(\d+(?:\.\d+)?[KMB]?)|-)\s+(?:(\d+(?:\.\d+)?[KMB]?)\s*\/\s*(\d+(?:\.\d+)?[KMB]?)|-)\s+(\d+(?:\.\d+)?[KMB]?)\s*\/\s*(无限制|Unlimited|\d+(?:\.\d+)?[KMB]?)/gi;
+
+      let m;
+      while ((m = rowRegex.exec(trimmed)) !== null) {
+        const name = m[1].replace(/\s+/g, " ").trim();
+        const rpmUsed = m[2] ? parseCompactNum(m[2]) : null;
+        const rpmLim = m[3] ? parseCompactNum(m[3]) : null;
+        const tpmLim = m[5] ? parseCompactNum(m[5]) : null;
+        const rpdUsed = parseCompactNum(m[6]);
+        const rpdLim = /无限制|Unlimited/i.test(m[7]) ? null : parseCompactNum(m[7]);
+        models.push({ name, rpmUsed, rpmLim, tpmLim, rpdUsed, rpdLim });
+      }
+
+      if (models.length > 0) {
+        const finiteRpd = models.filter((x) => typeof x.rpdLim === "number" && x.rpdLim > 0);
+        const topModel = (finiteRpd.length > 0 ? finiteRpd : models).reduce((a, b) =>
+          (b.rpdUsed || 0) > (a.rpdUsed || 0) ? b : a
+        );
+        const peakRpmModel = models.reduce((a, b) =>
+          (b.rpmUsed || 0) > (a.rpmUsed || 0) ? b : a
+        );
+
+        const metaMetrics = [{ label: "当前层级", value: tierLabel }];
+        const activeTop = [...models]
+          .sort((a, b) => (b.rpdUsed || 0) - (a.rpdUsed || 0))
+          .slice(0, 3);
+        for (const row of activeTop) {
+          const shortName = row.name.replace(/^Gemini\s+/i, "").trim();
+          const rpdText = row.rpdLim ? `${row.rpdUsed}/${row.rpdLim}` : `${row.rpdUsed}/∞`;
+          metaMetrics.push({ label: shortName, value: `RPD ${rpdText}` });
+        }
+
+        const primaryLimit = topModel.rpdLim || 1500;
+        const primaryUsed = topModel.rpdUsed || 0;
+        return [
+          {
+            id: "ai-studio-gemini-api",
+            used: primaryUsed,
+            limit: primaryLimit,
+            unit: "RPD",
+            rateLimits: {
+              tier: tierLabel,
+              rpm: peakRpmModel.rpmLim || 0,
+              tpm: topModel.tpmLim || peakRpmModel.tpmLim || 0,
+              rpd: primaryLimit,
+              recentPeakRpm: peakRpmModel.rpmUsed || 0,
+            },
+            metaMetrics,
+            statusNote: `已从 AI Studio 速率限制同步（${tierLabel}）：${topModel.name} 峰值 RPD ${primaryUsed}/${topModel.rpdLim ?? "无限制"}`,
+          },
+        ];
+      }
+      return [];
+    }
+
+    // 2) /billing 结算页面
+    if (
+      location.pathname.startsWith("/billing") ||
+      /Gemini\s*API\s*结算/i.test(trimmed)
+    ) {
+      const balMatch = trimmed.match(/赠金余额[\s\S]{0,20}?(?:US\$|\$)\s*(\d+(?:,\d{3})*(?:\.\d+)?)/i);
+      const gcpCreditMatch = trimmed.match(/(?:US\$|\$)\s*(\d+(?:,\d{3})*(?:\.\d+)?)\s*符合条件的\s*GCP\s*赠金/i);
+      if (balMatch || gcpCreditMatch) {
+        const metaMetrics = [{ label: "当前层级", value: tierLabel }];
+        if (balMatch) metaMetrics.push({ label: "预付费余额", value: `$${balMatch[1]}` });
+        if (gcpCreditMatch) metaMetrics.push({ label: "可用 GCP 赠金", value: `$${gcpCreditMatch[1]}` });
+        return [
+          {
+            id: "ai-studio-gemini-api",
+            metaMetrics,
+            statusNote: `已从 AI Studio 结算页同步（${tierLabel}）${balMatch ? `：预付费余额 $${balMatch[1]}` : ""}`,
+          },
+        ];
+      }
+      return [];
+    }
+
+    // 3) /usage 用量页面
+    if (location.pathname.startsWith("/usage") || /Gemini\s*API\s*用量/i.test(trimmed)) {
+      const reqMatch = trimmed.match(/总请求次数[\s\S]{0,20}?(\d+(?:,\d{3})*)/i);
+      const inMatch = trimmed.match(/总输入\s*token\s*数[\s\S]{0,20}?(\d+(?:,\d{3})*)/i);
+      const outMatch = trimmed.match(/总输出\s*token\s*数[\s\S]{0,20}?(\d+(?:,\d{3})*)/i);
+      if (reqMatch || inMatch || outMatch) {
+        const metaMetrics = [{ label: "当前层级", value: tierLabel }];
+        if (reqMatch) metaMetrics.push({ label: "90天请求", value: reqMatch[1] });
+        if (inMatch) metaMetrics.push({ label: "输入 Token", value: inMatch[1] });
+        if (outMatch) metaMetrics.push({ label: "输出 Token", value: outMatch[1] });
+        return [
+          {
+            id: "ai-studio-gemini-api",
+            metaMetrics,
+            statusNote: `已从 AI Studio 用量页同步（${tierLabel}）：总请求 ${reqMatch ? reqMatch[1] : "--"} 次`,
+          },
+        ];
+      }
+      return [];
+    }
+
+    // 4) /spend 支出页面
+    if (location.pathname.startsWith("/spend") || /Gemini\s*API\s*支出/i.test(trimmed)) {
+      const spendMatch = trimmed.match(/每月支出上限[\s\S]{0,40}?(?:US\$|\$)\s*(\d+(?:,\d{3})*(?:\.\d+)?)/i);
+      if (spendMatch) {
+        return [
+          {
+            id: "ai-studio-gemini-api",
+            metaMetrics: [
+              { label: "当前层级", value: tierLabel },
+              { label: "本月支出", value: `$${spendMatch[1]}` },
+            ],
+            statusNote: `已从 AI Studio 支出页同步（${tierLabel}）：本月支出 $${spendMatch[1]}`,
+          },
+        ];
+      }
+    }
+
+    return [];
   }
 
   const MONTH_MAP = {
@@ -802,17 +1081,127 @@
     ];
   }
 
-  function extractNotebookLm(text) {
-    const trimmed = String(text || "").trim();
+  function parseNotebookUsageDialogText(dialogText) {
+    const curMatch = dialogText.match(
+      /(?:当前\s*Gemini\s*Notebook\s*AI\s*用量|Current\s*Gemini\s*Notebook\s*(?:AI\s*)?usage|当前用量)([\s\S]{0,160}?)(?=(?:每周限额|Weekly\s*limit|升级到|Upgrade\s+to|$))/i
+    );
+    const wkMatch = dialogText.match(
+      /(?:每周限额|Weekly\s*limit)([\s\S]{0,160}?)(?=(?:升级到|Upgrade\s+to|$))/i
+    );
+    const curData = curMatch ? extractGeminiUsageBlock(curMatch[1]) : null;
+    const wkData = wkMatch ? extractGeminiUsageBlock(wkMatch[1]) : null;
+    if (!curData && !wkData) return null;
+
+    const metaMetrics = [];
+    if (curData) {
+      metaMetrics.push({
+        label: "当前用量",
+        value: `${curData.pct}%${curData.resetRaw ? ` · ${curData.resetRaw} 重置` : ""}`,
+      });
+    }
+    if (wkData) {
+      metaMetrics.push({
+        label: "每周限额",
+        value: `${wkData.pct}%${wkData.resetRaw ? ` · ${wkData.resetRaw} 重置` : ""}`,
+      });
+    }
+    return { curData, wkData, metaMetrics };
+  }
+
+  async function extractNotebookLm(text, allowInteract) {
+    let trimmed = String(text || "").trim();
     const hasPro = /\bPRO\b/.test(trimmed);
     const audioMatch = trimmed.match(/(\d+)\s*(?:\/|of)\s*(\d+)\s*(?:audio\s*overviews?|音频概览)/i);
     if (
       /正在加载笔记本|Loading\s*notebooks/i.test(trimmed) &&
       !hasPro &&
-      !audioMatch
+      !audioMatch &&
+      !/Gemini\s*Notebook\s*AI\s*用量和限额/i.test(trimmed)
     ) {
       return { items: [], loading: true };
     }
+
+    let dialogParsed = parseNotebookUsageDialogText(trimmed);
+
+    if (!dialogParsed && allowInteract && document.querySelector && document.querySelectorAll) {
+      const settingsBtn = document.querySelector(
+        'button[aria-label="设置"], button[aria-label="Settings"]'
+      );
+      if (settingsBtn && typeof settingsBtn.click === "function") {
+        try {
+          settingsBtn.click();
+          await sleep(250);
+          const candidates = document.querySelectorAll('[role="menuitem"], button');
+          let usageItem = null;
+          for (let i = 0; i < candidates.length; i++) {
+            const el = candidates[i];
+            const aria = (el.getAttribute?.("aria-label") || "").trim();
+            const txt = (el.textContent || "").replace(/\s+/g, " ").trim();
+            if (/管理订阅|Manage|升级|Upgrade/i.test(`${aria} ${txt}`)) continue;
+            if (/显示用量对话框|Show usage dialog|^用量$|^Usage$/i.test(aria) || /^用量$|^Usage$/i.test(txt)) {
+              usageItem = el;
+              break;
+            }
+          }
+          if (usageItem && typeof usageItem.click === "function") {
+            usageItem.click();
+            await sleep(400);
+            const dialogEl = document.querySelector('[role="dialog"], mat-dialog-container');
+            const dialogText = dialogEl ? `${dialogEl.innerText || dialogEl.textContent || ""}` : getPageText();
+            dialogParsed = parseNotebookUsageDialogText(dialogText);
+            if (dialogEl) {
+              const closeBtn =
+                dialogEl.querySelector?.('button[aria-label*="关闭" i], button[aria-label*="close" i]') ||
+                dialogEl.querySelector?.("button");
+              const closeText = closeBtn ? `${closeBtn.textContent || ""}` : "";
+              if (closeBtn && !/升级|Upgrade/i.test(closeText)) {
+                try {
+                  closeBtn.click();
+                } catch {
+                  // ignore close error
+                }
+              }
+            }
+          }
+        } catch {
+          // ignore interaction error and fall back to PRO check
+        }
+      }
+    }
+
+    if (dialogParsed) {
+      const { curData, wkData, metaMetrics } = dialogParsed;
+      const curText = curData ? `${curData.pct}%` : "--";
+      const wkText = wkData ? `${wkData.pct}%` : "--";
+      return {
+        items: [
+          {
+            id: "gemini-notebook",
+            ...(curData
+              ? {
+                  used: curData.pct,
+                  limit: 100,
+                  unit: "%",
+                  ...(curData.resetIso ? { nextResetAt: curData.resetIso } : {}),
+                }
+              : {}),
+            ...(wkData
+              ? {
+                  secondaryLabel: "每周限额",
+                  secondaryUsed: wkData.pct,
+                  secondaryLimit: 100,
+                  secondaryUnit: "%",
+                  ...(wkData.resetIso ? { secondaryNextResetAt: wkData.resetIso } : {}),
+                }
+              : {}),
+            ...(metaMetrics.length > 0 ? { metaMetrics } : {}),
+            statusNote: `已从 Gemini Notebook 用量限额同步${hasPro ? "（PRO）" : ""}：当前已用 ${curText} · 每周已用 ${wkText}`,
+          },
+        ],
+        loading: false,
+      };
+    }
+
     const matches = trimmed.match(/notebook|笔记本/gi);
     if (!matches) return { items: [], loading: false };
     if (audioMatch) {
@@ -905,7 +1294,7 @@
     return text.replace(/\s+/g, " ").trim().slice(0, 600);
   }
 
-  function extractForCurrentPage() {
+  async function extractForCurrentPage({ allowInteract = false } = {}) {
     const visibleText = ((document.body && document.body.innerText) || "").trim();
     const text = getPageText();
     const gate = detectGate(visibleText, text);
@@ -934,9 +1323,14 @@
       const gcpRes = extractGcpBilling(text);
       items = gcpRes.items;
       discoveredBillingAccountId = gcpRes.discoveredBillingAccountId;
+    } else if (host === "aistudio.google.com") {
+      items = extractAiStudio(text);
+    } else if (host === "www.flowmusic.app") {
+      const fmRes = await extractFlowMusic(text, allowInteract);
+      items = fmRes.items;
+      loading = fmRes.loading;
     } else if (
       host === "flow.google.com" ||
-      host === "www.flowmusic.app" ||
       host === "labs.google" ||
       host.endsWith(".labs.google")
     ) {
@@ -946,7 +1340,7 @@
     } else if (host === "gemini.google.com") {
       items = extractGeminiWeb(text);
     } else if (host === "notebook.google.com" || host === "notebooklm.google.com") {
-      const nbRes = extractNotebookLm(text);
+      const nbRes = await extractNotebookLm(text, allowInteract);
       items = nbRes.items;
       loading = nbRes.loading;
     } else if (host === "jules.google" || host === "jules.google.com") {
@@ -966,38 +1360,39 @@
 
   chrome.runtime.onMessage.addListener((msg, _sender, sendResponse) => {
     if (msg && msg.type === "EXTRACT_QUOTA") {
-      try {
-        sendResponse(extractForCurrentPage());
-      } catch (err) {
-        sendResponse({
-          skipped: true,
-          reason: String(err),
-          finalUrl: location.href,
-          snippet: "",
-          items: [],
+      extractForCurrentPage({ allowInteract: true })
+        .then((res) => sendResponse(res))
+        .catch((err) => {
+          sendResponse({
+            skipped: true,
+            reason: String(err),
+            finalUrl: location.href,
+            snippet: "",
+            items: [],
+          });
         });
-      }
       return true;
     }
     return false;
   });
 
   setTimeout(() => {
-    try {
-      if (!chrome.runtime?.id) return;
-      const result = extractForCurrentPage();
-      if (!result.skipped && result.items.length > 0) {
-        Promise.resolve(
-          chrome.runtime.sendMessage({
-            type: "PASSIVE_QUOTA_UPDATE",
-            payload: result,
-          })
-        ).catch(() => {
-          // ignore closed port or invalidated extension context
-        });
-      }
-    } catch {
-      // ignore passive extraction error
-    }
+    if (!chrome.runtime?.id) return;
+    extractForCurrentPage({ allowInteract: false })
+      .then((result) => {
+        if (!result.skipped && result.items.length > 0) {
+          Promise.resolve(
+            chrome.runtime.sendMessage({
+              type: "PASSIVE_QUOTA_UPDATE",
+              payload: result,
+            })
+          ).catch(() => {
+            // ignore closed port or invalidated extension context
+          });
+        }
+      })
+      .catch(() => {
+        // ignore passive extraction error
+      });
   }, 4000);
 })();

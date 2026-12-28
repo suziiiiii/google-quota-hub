@@ -17,7 +17,7 @@ const logList = document.getElementById("logList");
 let currentSites = [];
 let currentEnabledSites = {};
 let currentLogs = [];
-let currentVersion = "1.6.0";
+let currentVersion = "1.7.0";
 let currentLastSyncAt = 0;
 let pollTimer = null;
 let isInitialized = false;
@@ -107,7 +107,7 @@ function startPolling() {
 function loadState() {
   chrome.runtime.sendMessage({ type: "POPUP_GET_STATE" }, (res) => {
     if (chrome.runtime.lastError || !res) return;
-    currentVersion = res.version || "1.6.0";
+    currentVersion = res.version || "1.7.0";
     if (extVersion) {
       extVersion.textContent = `v${currentVersion}`;
     }

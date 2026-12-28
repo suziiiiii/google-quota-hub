@@ -21,10 +21,20 @@ const BrowserSyncItemSchema = z.object({
     )
     .optional(),
   statusNote: z.string().optional(),
+  secondaryLabel: z.string().optional(),
   secondaryUsed: z.number().min(0).optional(),
   secondaryLimit: z.number().min(0).optional(),
   secondaryUnit: z.string().optional(),
   secondaryNextResetAt: z.string().optional(),
+  rateLimits: z
+    .object({
+      tier: z.string().optional(),
+      rpm: z.number().min(0).optional(),
+      tpm: z.number().min(0).optional(),
+      rpd: z.number().min(0).optional(),
+      recentPeakRpm: z.number().min(0).optional(),
+    })
+    .optional(),
   notes: z.string().optional(),
 });
 

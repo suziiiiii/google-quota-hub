@@ -177,18 +177,51 @@ export class QuotaStore {
             items = [...cleanPresets, ...customItems];
           }
 
-          let migratedGeminiUrl = false;
+          let migratedUrls = false;
           items = items.map((item) => {
             if (
               item.id === "gemini-web-flagship" &&
               (item.officialUrl === "https://gemini.google.com/" ||
                 item.officialUrl === "https://gemini.google.com/app")
             ) {
-              migratedGeminiUrl = true;
+              migratedUrls = true;
               return {
                 ...item,
                 officialUrl: "https://gemini.google.com/usage",
                 officialLinkLabel: "Gemini 用量限额",
+              };
+            }
+            if (
+              item.id === "ai-studio-gemini-api" &&
+              item.officialUrl === "https://aistudio.google.com/"
+            ) {
+              migratedUrls = true;
+              return {
+                ...item,
+                officialUrl: "https://aistudio.google.com/rate-limit",
+                officialLinkLabel: "AI Studio 速率限制",
+              };
+            }
+            if (
+              item.id === "flow-music-credits" &&
+              item.officialUrl === "https://flow.google.com/"
+            ) {
+              migratedUrls = true;
+              return {
+                ...item,
+                officialUrl: "https://www.flowmusic.app/profile",
+                officialLinkLabel: "Flow Music",
+              };
+            }
+            if (
+              item.id === "extra-ai-credits" &&
+              item.officialUrl === "https://one.google.com/"
+            ) {
+              migratedUrls = true;
+              return {
+                ...item,
+                officialUrl: "https://one.google.com/ai/activity",
+                officialLinkLabel: "AI 点数明细",
               };
             }
             return item;
@@ -205,7 +238,7 @@ export class QuotaStore {
           };
           this.rolloverMonthFlags(merged);
           this.stateMtimeMs = stat.mtimeMs;
-          if (isLegacyV1 || migratedGeminiUrl) {
+          if (isLegacyV1 || migratedUrls) {
             this.persist(merged);
           }
           return merged;
@@ -653,29 +686,57 @@ export class QuotaStore {
           ? u.secondaryNextResetAt
           : undefined;
 
-      const nextSecondary =
-        item.secondaryWindow &&
-        (typeof u.secondaryUsed === "number" ||
-          typeof u.secondaryLimit === "number" ||
-          typeof u.secondaryUnit === "string" ||
-          validSecondaryReset !== undefined)
-          ? {
-              ...item.secondaryWindow,
-              used:
-                typeof u.secondaryUsed === "number"
-                  ? clampNumber(u.secondaryUsed)
-                  : item.secondaryWindow.used,
-              limit:
-                typeof u.secondaryLimit === "number"
-                  ? clampNumber(u.secondaryLimit)
-                  : item.secondaryWindow.limit,
-              unit:
-                typeof u.secondaryUnit === "string" && u.secondaryUnit.trim().length > 0
-                  ? u.secondaryUnit.trim()
-                  : item.secondaryWindow.unit,
-              nextResetAt: validSecondaryReset ?? item.secondaryWindow.nextResetAt,
-            }
-          : item.secondaryWindow;
+      const hasSecondaryUpdate =
+        typeof u.secondaryUsed === "number" ||
+        typeof u.secondaryLimit === "number" ||
+        typeof u.secondaryUnit === "string" ||
+        typeof u.secondaryLabel === "string" ||
+        validSecondaryReset !== undefined;
+
+      const nextSecondary = hasSecondaryUpdate
+        ? {
+            label:
+              (typeof u.secondaryLabel === "string" && u.secondaryLabel.trim()) ||
+              item.secondaryWindow?.label ||
+              "每周限额",
+            used:
+              typeof u.secondaryUsed === "number"
+                ? clampNumber(u.secondaryUsed)
+                : (item.secondaryWindow?.used ?? 0),
+            limit:
+              typeof u.secondaryLimit === "number"
+                ? clampNumber(u.secondaryLimit)
+                : (item.secondaryWindow?.limit ?? 100),
+            unit:
+              typeof u.secondaryUnit === "string" && u.secondaryUnit.trim().length > 0
+                ? u.secondaryUnit.trim()
+                : (item.secondaryWindow?.unit ?? "%"),
+            cycle: item.secondaryWindow?.cycle ?? ("weekly" as const),
+            nextResetAt: validSecondaryReset ?? item.secondaryWindow?.nextResetAt,
+          }
+        : item.secondaryWindow;
+
+      const nextRateLimits = u.rateLimits
+        ? {
+            tier: u.rateLimits.tier ?? item.rateLimits?.tier ?? "Tier 1",
+            rpm:
+              typeof u.rateLimits.rpm === "number"
+                ? clampNumber(u.rateLimits.rpm)
+                : (item.rateLimits?.rpm ?? 0),
+            tpm:
+              typeof u.rateLimits.tpm === "number"
+                ? clampNumber(u.rateLimits.tpm)
+                : (item.rateLimits?.tpm ?? 0),
+            rpd:
+              typeof u.rateLimits.rpd === "number"
+                ? clampNumber(u.rateLimits.rpd)
+                : (item.rateLimits?.rpd ?? 0),
+            recentPeakRpm:
+              typeof u.rateLimits.recentPeakRpm === "number"
+                ? clampNumber(u.rateLimits.recentPeakRpm)
+                : item.rateLimits?.recentPeakRpm,
+          }
+        : item.rateLimits;
 
       return {
         ...item,
@@ -692,6 +753,7 @@ export class QuotaStore {
           typeof u.claimedThisMonth === "boolean"
             ? u.claimedThisMonth
             : item.claimedThisMonth,
+        rateLimits: nextRateLimits,
         metaMetrics: u.metaMetrics ?? item.metaMetrics,
         statusNote: u.statusNote !== undefined ? u.statusNote : item.statusNote,
         notes: u.notes !== undefined ? u.notes : item.notes,

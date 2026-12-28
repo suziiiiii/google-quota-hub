@@ -4,6 +4,25 @@
 
 ---
 
+## [v1.7.0] - 2026-12-28
+
+### 全系真实官方额度自动同步大升级（12/19 项）
+
+1. **Google AI Studio & Gemini API**（新增 `aistudio.google.com/rate-limit` 巡检）
+   - 支持从 `/rate-limit` 解析当前层级（Tier）与各模型峰值 `RPM / TPM / RPD`（含搜索接地），自动写入 `rateLimits` 与代表性用量；同时兼容 `/billing`、`/usage`、`/spend` 页面采集。
+2. **Google One 补充 AI 点数**（新增 `one.google.com/ai/activity` 巡检）
+   - 精确提取「AI 点数」余额；余额为 `0` 时标记 `used: 0, limit: 0`，避免误触发 100% 耗尽预警。
+3. **Google Flow 精确点数**（零点击读取隐藏面板）
+   - 直接读取 `flow.google.com` DOM 隐藏「账号设置」面板中 `flow_ai_credits_page` 对应的精确点数（如 `1,016 个 Google Flow 点数`）。
+4. **Flow Music 精确积分**（新增 `www.flowmusic.app/profile` 巡检）
+   - 在全量同步模式下自动展开左下角 `Settings menu`（读完自动收起）提取真实积分与套餐标识（如 `PLUS`），被动浏览模式绝不弹窗。
+5. **Gemini Notebook（原 NotebookLM）双窗口用量限额**
+   - 默认启用 `notebooklm` 巡检，自动展开「设置 → 用量」对话框读取 `当前 Gemini Notebook AI 用量 %` 与 `每周限额 %` 及精确重置时间（自动处理跨年），读完自动关闭对话框。
+6. **服务端增强**
+   - 扩展 `BrowserSyncItemUpdate` 与 `/sync` 校验 schema，支持 `secondaryLabel` 与 `rateLimits` 合并更新；当同步含次级窗口数据时自动为旧项补建 `secondaryWindow`；自动迁移旧 `state.json` 中 3 处官方直达链接。
+
+---
+
 ## [v1.6.0] - 2026-12-28
 
 ### Gemini 网页端真实用量限额同步（`gemini.google.com/usage`）
