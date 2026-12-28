@@ -440,26 +440,22 @@ body,
   pointer-events: none;
 }
 
-/* Quota Cards Grid */
-.cards-grid {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr);
-  gap: 10px;
-}
-
+/* Quota Cards List (Flat Horizontal Rows) */
+.cards-grid,
 .is-wide .cards-grid {
-  grid-template-columns: repeat(auto-fill, minmax(340px, 1fr));
-  gap: 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
 }
 
 .quota-card {
   background: var(--bg-secondary);
   border: 1px solid var(--border-primary);
-  border-radius: var(--radius-lg);
-  padding: 12px 14px;
+  border-radius: var(--radius-md);
+  padding: 9px 12px;
   display: flex;
   flex-direction: column;
-  gap: 10px;
+  gap: 7px;
   transition: border-color 0.15s ease;
 }
 
@@ -469,6 +465,112 @@ body,
 
 .quota-card.alert-critical {
   border-color: var(--status-danger);
+}
+
+.card-main-row {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+}
+
+.is-wide .card-main-row {
+  display: grid;
+  grid-template-columns: minmax(210px, 1.15fr) minmax(260px, 1.5fr) auto;
+  align-items: center;
+  gap: 14px;
+}
+
+.card-col-info {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+
+.card-title-line {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.card-title {
+  margin: 0;
+  font-size: 13px;
+  font-weight: 650;
+  color: var(--text-primary);
+}
+
+.card-subline {
+  font-size: 11px;
+  color: var(--text-secondary);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.card-subline.is-warning {
+  color: var(--status-warning);
+}
+
+.card-badges {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  flex-wrap: wrap;
+  flex-shrink: 0;
+}
+
+.card-col-progress {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+
+.window-block.is-compact {
+  gap: 4px;
+}
+
+.metric-pair {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.countdown-chip {
+  font-size: 11px;
+  color: var(--text-secondary);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.secondary-inline {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+
+.secondary-inline .progress-track {
+  height: 4px;
+}
+
+.card-col-actions {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  flex-shrink: 0;
+}
+
+.card-details-drawer {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+  padding-top: 8px;
+  border-top: 1px dashed var(--border-primary);
 }
 
 .card-head {
@@ -485,25 +587,9 @@ body,
   gap: 2px;
 }
 
-.card-title {
-  margin: 0;
-  font-size: 13.5px;
-  font-weight: 650;
-  color: var(--text-primary);
-}
-
 .card-subtitle {
   font-size: 11.5px;
   color: var(--text-secondary);
-}
-
-.card-badges {
-  display: flex;
-  align-items: center;
-  gap: 5px;
-  flex-wrap: wrap;
-  justify-content: flex-end;
-  flex-shrink: 0;
 }
 
 /* Progress Blocks */
@@ -527,20 +613,20 @@ body,
 }
 
 .metric-main {
-  font-size: 13px;
+  font-size: 12.5px;
   font-weight: 650;
   font-variant-numeric: tabular-nums;
 }
 
 .metric-sub {
-  font-size: 11.5px;
+  font-size: 11px;
   color: var(--text-secondary);
   font-variant-numeric: tabular-nums;
 }
 
 .progress-track {
   width: 100%;
-  height: 7px;
+  height: 6px;
   border-radius: 999px;
   background: var(--bg-tertiary);
   overflow: hidden;

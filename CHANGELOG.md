@@ -4,6 +4,16 @@
 
 ---
 
+## [v1.8.2] - 2026-12-28
+
+### 卡片改为单列扁平横向条状布局
+
+- 在 `src/ui/components/QuotaCard.tsx` 与 `src/ui/styles.css` 中将额度卡片网格统一改为单列纵向排列的扁平横向条状列表（`.cards-grid` 单列 `flex-direction: column; gap: 8px`）。
+- 宽屏（`.is-wide`）采用三栏横向行布局（`.card-main-row`）：左侧标题、徽章与单行摘要（溢出省略）；中间紧凑主进度条、倒计时与可选次级窗口进度条（`.secondary-inline`）；右侧快捷操作与「详情 ▾」折叠抽屉按钮；窄侧栏自动响应式纵向堆叠。
+- 新增可折叠详情抽屉（`.card-details-drawer`），完整保留 `statusNote`、`rateLimits`、`metaMetrics`、`familyMembers` 与备注 `notes`。
+
+---
+
 ## [v1.8.1] - 2026-12-28
 
 ### 卡片按重置/到期时间从近到远自动排序
