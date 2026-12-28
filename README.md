@@ -1,6 +1,6 @@
 # Google 额度中心（Google Quota Hub）
 
-一个专为 **Google Antigravity** 打造的 MCP App 插件 + **Chrome / Firefox / Zen 同步扩展（`v1.7.0`）**，帮你在一个面板内统一追踪 **Google AI Pro / AI Ultra / Free** 会员全系权益与真实余额：
+一个专为 **Google Antigravity** 打造的 MCP App 插件 + **Chrome / Firefox / Zen 同步扩展（`v1.8.0`）**，帮你在一个面板内统一追踪 **Google AI Pro / AI Ultra / Free** 会员全系权益与真实余额：
 
 - **赠金与云账单**：Google Developer Program 每月 $10 Cloud 赠金（含本月领取状态与到期日）、GCP Free Credit / 通用赠金与预算
 - **Gemini & AI Studio**：Gemini 网页端会员状态、5 小时 + 每周双窗口追踪、AI Studio RPD / RPM / TPM 速率
@@ -18,9 +18,11 @@
 | --- | --- | --- |
 | **浏览器扩展自动采集** (`browser_sync`) | Google One 存储/方案/补充 AI 点数、AI Studio 速率限制（RPM/TPM/RPD）、Colab CU、Developer Program $10 赠金、GCP 赠金页、Google Flow 点数、Flow Music 积分、Gemini 网页端双窗口用量、Gemini Notebook 双窗口用量、Jules | 利用你在浏览器中已登录的 Google 会话，本地回环推送至 `127.0.0.1:47921` |
 | **GCP 官方 API 同步** (`api_sync`，可选) | Google AI Studio 今日 RPD / RPM、GCP 月度预算 | 需本机配置 GCP Project ID 与 `gcloud auth application-default login` |
-| **手动追踪 / 快速导入** (`manual` / `local_import`) | Gemini Deep Research、Gemini 图像/视频、Android Studio、Chrome Auto browse、Workspace Gemini、Photos AI、Antigravity | Google 官方未在网页提供剩余次数查询，支持面板内 `+`/`-`/`校准` 或粘贴文本导入 |
+| **共享额度池联动** (`browser_sync`) | Gemini Deep Research、Gemini 图像与视频生成 | 随 Gemini 网页端同步自动联动展示同一套 5 小时 / 每周 `%` 与重置时间，标记为「共享额度池」 |
+| **本机客户端只读联动** (`local_import`，可选) | Google Antigravity 编程代理 | 若本机装有 `gemini-neko-cockpit`，按文件修改时间自动只读读取本地快照，显示 Gemini 与 Claude/GPT 实时 `%` 与重置时间（不读取、不保存邮箱或用户名）；未安装时显示「客户端内查看」 |
+| **手动追踪** (`manual`) | Android Studio、Chrome Auto browse、Workspace Gemini、Photos AI | Google 官方暂未开放独立网页额度页，面板标为中性「无官方额度页」，支持 `+`/`-`/`校准` 或粘贴文本导入 |
 
-> 不需要的卡片可以直接点击卡片右下角 **「编辑」→「删除此项」** 精简面板。
+> 不需要的卡片可以直接点击卡片右下角 **「编辑」→「删除此项」** 精简面板，或打开顶部筛选栏的 **「仅看实时同步」** 一键隐藏手动记账项（偏好自动记住）。
 
 ---
 
@@ -101,7 +103,7 @@ npm run build
 
 ---
 
-## 六、防风控保护机制（`v1.7.0` 内置）
+## 六、防风控保护机制（`v1.8.0` 内置）
 
 为避免高频打开 Google 页面引发代理异常或账号风控，浏览器扩展内置 **5 层保护**：
 
@@ -134,7 +136,7 @@ npm run build
 
 ## 九、更新日志
 
-- **最新版本：`v1.7.0`（2026-12-28）**：新增自动同步 **Google AI Studio 速率限制/结算/用量**、**Google One 补充 AI 点数**、**Google Flow 隐藏面板精确点数**、**Flow Music 精确积分**、**Gemini Notebook 双窗口用量 % 与重置时间**，共 **12/19 项**官方真实数据自动采集。
+- **最新版本：`v1.8.0`（2026-12-28）**：实现 **15/19 项**实时同步/联动（补齐 Flow Music `/settings` 零点击直读与 GCP 中文「迎新赠金」解析）；新增 **Gemini 共享额度池联动**（Deep Research / 图像与视频生成）、可选 **Antigravity 本机只读快照联动**（零 PII 落盘）、状态徽章分级（「无官方额度页」/「客户端内查看」/「共享额度池」）与顶部 **「仅看实时同步」** 筛选开关。
 - 完整更新说明请查看：[CHANGELOG.md](CHANGELOG.md)。
 
 ---
