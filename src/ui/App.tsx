@@ -53,6 +53,26 @@ function isLiveSyncedItem(item: ComputedQuotaItem): boolean {
   );
 }
 
+function getEarliestResetMs(item: ComputedQuotaItem): number {
+  const candidates: number[] = [];
+  if (item.cycle !== "none") {
+    const primaryIso =
+      item.cycle === "fixed_expiry"
+        ? item.expiresAt ?? item.nextResetAt
+        : item.nextResetAt;
+    if (primaryIso) {
+      const ms = Date.parse(primaryIso);
+      if (Number.isFinite(ms)) candidates.push(ms);
+    }
+  }
+  const secIso = item.secondaryWindow?.nextResetAt;
+  if (secIso) {
+    const ms = Date.parse(secIso);
+    if (Number.isFinite(ms)) candidates.push(ms);
+  }
+  return candidates.length > 0 ? Math.min(...candidates) : Number.POSITIVE_INFINITY;
+}
+
 export const App: React.FC = () => {
   const [dashboard, setDashboard] = useState<DashboardPayload | null>(null);
   const [activeTab, setActiveTab] = useState<TabId>("all");
@@ -438,7 +458,7 @@ export const App: React.FC = () => {
   const filteredItems = useMemo(() => {
     if (!dashboard) return [];
     const q = searchQuery.trim().toLowerCase();
-    return baseItems.filter((item) => {
+    const matched = baseItems.filter((item) => {
       if (activeTab !== "all" && item.category !== activeTab) return false;
       if (!q) return true;
       return (
@@ -447,6 +467,11 @@ export const App: React.FC = () => {
         (item.notes ?? "").toLowerCase().includes(q) ||
         item.unit.toLowerCase().includes(q)
       );
+    });
+    return [...matched].sort((a, b) => {
+      const timeDiff = getEarliestResetMs(a) - getEarliestResetMs(b);
+      if (timeDiff !== 0) return timeDiff;
+      return Number(isLiveSyncedItem(b)) - Number(isLiveSyncedItem(a));
     });
   }, [dashboard, baseItems, activeTab, searchQuery]);
 
